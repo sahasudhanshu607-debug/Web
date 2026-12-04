@@ -76,7 +76,7 @@ api.use('/dashboard', require('./routes/dashboard'));
 api.use('/products', require('./routes/products'));
 api.use('/sales', require('./routes/sales'));
 api.use('/stock', require('./routes/stock'));
-api.use('/alerts', require('./routes/alerts'));
+api.use('/low-stock', require('./routes/low-stock'));
 api.use('/reports', require('./routes/reports'));
 api.use('/settings', require('./routes/settings'));
 api.use('/backups', require('./routes/backups'));

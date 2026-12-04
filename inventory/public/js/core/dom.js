@@ -3,6 +3,8 @@
  * HTML, so product names and notes can never inject markup.
  */
 
+import { state } from './store.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function h(tag, props = null, ...children) {
@@ -208,8 +210,24 @@ export function relativeTime(iso) {
   return dateLabel(iso);
 }
 
-/** Today's date as YYYY-MM-DD in local time. */
-export function todayISO() {
+/**
+ * Today's date as YYYY-MM-DD **in the shop's time zone**.
+ *
+ * The shop's day is defined by its own timezone (Settings → Shop profile,
+ * default Asia/Kolkata), not by the browser's clock. Without this a shop in IST
+ * opening the register at 00:10 local time would see the previous (empty) day,
+ * because the browser reports UTC dates.
+ */
+export function todayISO(timeZone = null) {
+  const zone = timeZone || state.shopTimezone || state.settings?.shop?.timezone || null;
+  if (zone) {
+    try {
+      // en-CA formats as YYYY-MM-DD.
+      return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    } catch {
+      /* fall through to local time when the zone is invalid */
+    }
+  }
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }

@@ -263,67 +263,38 @@ export async function dashboardView({ outlet, navigate }) {
       : emptyState({ icon: 'history', title: 'No stock movement yet', message: 'Restocks, sales and corrections appear here.' }),
   );
 
-  const alertFeed = card(
-    'Alert delivery log',
-    h('a', { class: 'link-btn small', href: '#/low-stock' }, 'Manage →'),
-    data.alerts.length
+  // Low stock gets its own compact card next to stock movements (the full
+  // watchlist lives on #/low-stock). No SMS/WhatsApp is sent any more.
+  const lowPulse = card(
+    `Low stock${stats.lowStock ? ` · ${stats.lowStock}` : ''}`,
+    h('a', { class: 'link-btn small', href: '#/low-stock' }, 'Open watchlist →'),
+    data.lowStock.length
       ? h(
           'div',
           { class: 'list' },
-          data.alerts.map((alert) => {
-            const status = alert.status;
-            return h(
-              'div',
-              { class: 'list-item' },
-              h(
-                'span',
-                { class: `icon-dot ${status === 'sent' ? 'icon-dot--in' : status === 'failed' ? 'icon-dot--warn' : 'icon-dot--amber'}` },
-                svgIcon(status === 'sent' ? 'send' : status === 'failed' ? 'alert' : 'message', 15),
-              ),
+          data.lowStock.slice(0, 6).map((product) =>
+            h(
+              'a',
+              { class: 'list-item', href: `#/product/${product.id}`, style: { 'text-decoration': 'none', color: 'inherit' } },
+              productThumb(product, 38),
               h(
                 'div',
                 { class: 'list-item-main' },
-                h('div', { class: 'list-item-title', text: alert.product_name }),
-                h('div', {
-                  class: 'list-item-sub',
-                  text: `${alert.status === 'sent' ? 'Sent' : alert.status === 'failed' ? 'Failed' : 'Simulated'} · ${alert.channel} · ${alert.phone} · ${relativeTime(alert.created_at)}`,
-                }),
+                h('div', { class: 'list-item-title', text: product.name }),
+                h('div', { class: 'list-item-sub', text: `${product.producer || 'No producer'} · minimum ${product.minStock}` }),
               ),
               h(
                 'div',
                 { class: 'list-item-side' },
-                h('span', { class: `alert-status alert-status--${status}` }, status === 'sent' ? 'Sent' : status === 'failed' ? 'Failed' : 'Simulated'),
+                h('span', { class: `badge badge--${product.stock <= 0 ? 'out' : 'low'}` }, product.stock <= 0 ? 'Out' : `${product.stock} left`),
               ),
-            );
-          }),
-        )
-      : h(
-          'div',
-          { class: 'card-body' },
-          h(
-            'div',
-            { class: 'notice notice--info' },
-            svgIcon('info', 16),
-            h(
-              'div',
-              null,
-              'No alerts have fired yet. When a product falls below its minimum stock, the message below is delivered to the configured number and logged here.',
             ),
           ),
-        ),
-    h(
-      'div',
-      { class: 'card-body', style: { 'border-top': '1px solid var(--line)' } },
-      h('div', { class: 'field-label', style: { 'margin-bottom': '6px' } }, 'Message template'),
-      h(
-        'div',
-        { class: 'alert-preview' },
-        `LOW STOCK ALERT!\nProduct: [Product Name]\nProducer: [Producer Name]\nRemaining Stock: 8 Pieces.\nPlease restock this product.`,
-      ),
-    ),
+        )
+      : emptyState({ icon: 'shield', title: 'Everything stocked', message: 'No product is below its minimum stock level.' }),
   );
 
-  page.appendChild(h('div', { class: 'two-col' }, stockCard, alertFeed));
+  page.appendChild(h('div', { class: 'two-col' }, stockCard, lowPulse));
 
   /* ------------------------------ top sellers --------------------------- */
   if (data.topProducts.length) {

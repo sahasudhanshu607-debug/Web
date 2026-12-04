@@ -32,15 +32,6 @@ module.exports = {
   AUTO_BACKUP: process.env.AUTO_BACKUP !== '0',
   // Server-side secret fallbacks. Values saved in Settings override these.
   ENV: {
-    MSG91_AUTH_KEY: process.env.MSG91_AUTH_KEY || '',
-    MSG91_TEMPLATE_ID: process.env.MSG91_TEMPLATE_ID || '',
-    MSG91_SENDER_ID: process.env.MSG91_SENDER_ID || '',
-    MSG91_WHATSAPP_NUMBER: process.env.MSG91_WHATSAPP_NUMBER || '',
-    MSG91_WHATSAPP_TEMPLATE: process.env.MSG91_WHATSAPP_TEMPLATE || '',
-    TWILIO_ACCOUNT_SID: process.env.TWILIO_ACCOUNT_SID || '',
-    TWILIO_AUTH_TOKEN: process.env.TWILIO_AUTH_TOKEN || '',
-    TWILIO_FROM: process.env.TWILIO_FROM || '',
-    TWILIO_WHATSAPP_FROM: process.env.TWILIO_WHATSAPP_FROM || '',
     SUPABASE_URL: process.env.SUPABASE_URL || '',
     SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
     SUPABASE_BUCKET: process.env.SUPABASE_BUCKET || 'product-photos',

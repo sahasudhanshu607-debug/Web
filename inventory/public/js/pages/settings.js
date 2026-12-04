@@ -1,4 +1,4 @@
-/** Settings — shop profile, alerts & providers, storage, backups, account. */
+/** Settings — shop profile, storage, backups, account. */
 
 import { h, svgIcon, num, dateTimeLabel, relativeTime, money } from '../core/dom.js';
 import { api, downloadFromApi } from '../core/api.js';
@@ -14,52 +14,8 @@ import {
   pageHeader,
 } from '../core/ui.js';
 
-const CHANNEL_HINTS = {
-  msg91: {
-    title: 'MSG91 · SMS (recommended for India)',
-    fields: [
-      { key: 'MSG91_AUTH_KEY', label: 'Auth key', secret: true, placeholder: 'From MSG91 dashboard → Settings → API keys' },
-      { key: 'MSG91_SENDER_ID', label: 'Sender ID (optional)', placeholder: 'e.g. STKRM' },
-      { key: 'MSG91_TEMPLATE_ID', label: 'DLT template ID (optional)', placeholder: 'Required for DLT-approved SMS in India' },
-    ],
-    hint: 'Create an account at msg91.com, add a DLT-approved SMS template with variables for product and stock, then paste the keys here. Without a template ID the plain message is sent through MSG91’s transactional endpoint.',
-  },
-  msg91wa: {
-    title: 'MSG91 · WhatsApp Business',
-    fields: [
-      { key: 'MSG91_AUTH_KEY', label: 'Auth key', secret: true },
-      { key: 'MSG91_WHATSAPP_NUMBER', label: 'Integrated WhatsApp number', placeholder: 'Number connected in MSG91' },
-      { key: 'MSG91_WHATSAPP_TEMPLATE', label: 'Template name (optional)', placeholder: 'Low-stock template approved in MSG91' },
-    ],
-    hint: 'MSG91 WhatsApp supports sending the product photo. Approval of a WhatsApp template is required by Meta before business-initiated messages can be delivered.',
-  },
-  twilio: {
-    title: 'Twilio · Programmable SMS',
-    fields: [
-      { key: 'TWILIO_ACCOUNT_SID', label: 'Account SID', secret: true, placeholder: 'ACxxxxxxxx' },
-      { key: 'TWILIO_AUTH_TOKEN', label: 'Auth token', secret: true },
-      { key: 'TWILIO_FROM', label: 'From number', placeholder: '+1xxxxxxxxxx or alphanumeric sender ID' },
-    ],
-    hint: 'Twilio can send to Indian numbers when your account has an approved sender. Images are not supported on plain SMS.',
-  },
-  twiliowa: {
-    title: 'Twilio · WhatsApp (with photo)',
-    fields: [
-      { key: 'TWILIO_ACCOUNT_SID', label: 'Account SID', secret: true },
-      { key: 'TWILIO_AUTH_TOKEN', label: 'Auth token', secret: true },
-      { key: 'TWILIO_WHATSAPP_FROM', label: 'WhatsApp sender', placeholder: 'whatsapp:+14155238886' },
-    ],
-    hint: 'This is the only channel that attaches the product photo by default (MediaUrl). The photo must be reachable at a public HTTPS URL — set PUBLIC_BASE_URL when hosting so the link resolves.',
-  },
-  test: {
-    title: 'Simulator',
-    fields: [],
-    hint: 'Nothing is sent. Every attempt is logged as “failed/simulated” so the dashboard never pretends a message was delivered.',
-  },
-};
-
 export async function settingsView({ outlet }) {
-  setPageChrome({ title: 'Settings', subtitle: 'Shop, alerts, storage and backups' });
+  setPageChrome({ title: 'Settings', subtitle: 'Shop, storage and backups' });
 
   let settings;
   try {
@@ -71,7 +27,6 @@ export async function settingsView({ outlet }) {
 
   const tabs = [
     { id: 'shop', label: 'Shop profile', icon: 'user' },
-    { id: 'alerts', label: 'Alerts & SMS', icon: 'bell' },
     { id: 'storage', label: 'Photo storage', icon: 'cloud' },
     { id: 'backups', label: 'Backups & export', icon: 'db' },
     { id: 'account', label: 'Account & security', icon: 'lock' },
@@ -123,13 +78,17 @@ export async function settingsView({ outlet }) {
 
   async function refresh() {
     settings = await api.settings();
-    setState({ settings, currency: settings.shop.currency, shopName: settings.shop.name });
+    setState({
+      settings,
+      currency: settings.shop.currency,
+      shopName: settings.shop.name,
+      shopTimezone: settings.shop.timezone || 'Asia/Kolkata',
+    });
     paintPanel();
   }
 
   function paintPanel() {
     if (activeTab === 'shop') panel.replaceChildren(shopPanel());
-    else if (activeTab === 'alerts') panel.replaceChildren(alertsPanel());
     else if (activeTab === 'storage') panel.replaceChildren(storagePanel());
     else if (activeTab === 'backups') panel.replaceChildren(backupsPanel());
     else panel.replaceChildren(accountPanel());
@@ -138,9 +97,9 @@ export async function settingsView({ outlet }) {
   /* ------------------------------ shop profile ---------------------------- */
   function shopPanel() {
     const shop = settings.shop || {};
-    const name = textField('Shop name', shop.name, 'Shown in the sidebar and on alert messages');
+    const name = textField('Shop name', shop.name, 'Shown in the sidebar and page titles');
     const owner = textField('Owner / manager', shop.owner, '');
-    const phone = textField('Shop phone', shop.phone, 'Also used as the default alert recipient');
+    const phone = textField('Shop phone', shop.phone, 'Shown on receipts and reports');
     const address = h('textarea', { class: 'textarea', value: shop.address, 'aria-label': 'Address' });
     const timezone = h(
       'select',
@@ -168,7 +127,7 @@ export async function settingsView({ outlet }) {
         phone.wrap,
         h('div', { class: 'field' }, h('label', { text: 'Time zone' }), timezone, h('span', { class: 'hint', text: '“Today” and report dates follow this time zone.' })),
         h('div', { class: 'field' }, h('label', { text: 'Currency' }), currency),
-        h('div', { class: 'field' }, h('label', { text: 'Default minimum stock alert' }), defaultMin, h('span', { class: 'hint', text: 'Applied to new products. The default is 12 pieces.' })),
+        h('div', { class: 'field' }, h('label', { text: 'Default minimum stock level' }), defaultMin, h('span', { class: 'hint', text: 'Applied to new products. The default is 12 pieces.' })),
         h('div', { class: 'field field--full' }, h('label', { text: 'Address' }), address),
         h(
           'div',
@@ -224,175 +183,6 @@ export async function settingsView({ outlet }) {
         ),
       ),
     );
-  }
-
-  /* -------------------------------- alerts -------------------------------- */
-  function alertsPanel() {
-    const alerts = settings.alerts || {};
-    const enabled = h('input', { type: 'checkbox', checked: alerts.enabled !== false });
-    const recipients = h('input', {
-      class: 'input',
-      value: (alerts.recipients || []).join(', ') || alerts.phone || '8900381647',
-      placeholder: '8900381647',
-      'aria-label': 'Alert recipients',
-    });
-    const channel = h(
-      'select',
-      { class: 'select' },
-      settings.channels.map((c) => h('option', { value: c.id, text: `${c.label}${c.configured ? ' ✓ configured' : ''}`, selected: c.id === alerts.channel })),
-    );
-
-    const channelHost = h('div', { class: 'form-section' });
-    // Guard against a settings payload that arrived without channels (e.g. a
-    // stale tab hitting a restarted server).
-    if (!settings.channels) settings.channels = [{ id: 'test', label: 'Simulator', configured: true }];
-    const renderChannelFields = () => {
-      const hint = CHANNEL_HINTS[channel.value] || CHANNEL_HINTS.test;
-      channelHost.replaceChildren(
-        h('h4', { text: hint.title }),
-        hint.fields.length
-          ? h(
-              'div',
-              { class: 'form-grid form-grid--2' },
-              hint.fields.map((field) => {
-                const current = settings.integrations[field.key] || '';
-                const masked = String(current).includes('••••');
-                const input = h('input', {
-                  class: 'input',
-                  type: field.secret ? 'password' : 'text',
-                  value: current,
-                  placeholder: field.placeholder || '',
-                  autocomplete: 'off',
-                  'data-integration-key': field.key,
-                });
-                if (masked) {
-                  input.addEventListener('focus', () => {
-                    if (input.value.includes('••••')) input.value = '';
-                  });
-                }
-                return h(
-                  'div',
-                  { class: 'field field--full' },
-                  h('label', null, field.label, masked ? h('span', { class: 'badge badge--ok badge--sm' }, 'saved') : null),
-                  input,
-                );
-              }),
-            )
-          : null,
-        h('p', { class: 'hint', text: hint.hint }),
-        h(
-          'div',
-          { class: 'row' },
-          h(
-            'button',
-            {
-              class: 'btn btn--primary',
-              type: 'button',
-              on: {
-                click: async (event) => {
-                  const button = event.currentTarget;
-                  button.classList.add('is-loading');
-                  button.disabled = true;
-                  const payload = {};
-                  for (const input of channelHost.querySelectorAll('[data-integration-key]')) {
-                    payload[input.dataset.integrationKey] = input.value;
-                  }
-                  try {
-                    await api.saveIntegrations(payload);
-                    notifySuccess('Provider credentials saved (stored server-side, never shown in full again).', 'Saved');
-                    await refresh();
-                  } catch (error) {
-                    notifyError(errorText(error), 'Could not save credentials');
-                  } finally {
-                    button.classList.remove('is-loading');
-                    button.disabled = false;
-                  }
-                },
-              },
-            },
-            svgIcon('save', 16),
-            'Save credentials',
-          ),
-          h(
-            'button',
-            {
-              class: 'btn',
-              type: 'button',
-              on: {
-                click: async (event) => {
-                  const button = event.currentTarget;
-                  button.classList.add('is-loading');
-                  button.disabled = true;
-                  try {
-                    const result = await api.testAlert({ channel: channel.value, to: recipients.value.split(/[,\s;]+/)[0] });
-                    if (result.ok) notifySuccess(`Provider accepted the message to ${result.to}.`, 'Test sent');
-                    else notifyError(result.error || 'Provider rejected the message.', 'Test not sent');
-                    await refresh();
-                  } catch (error) {
-                    notifyError(errorText(error), 'Test failed');
-                  } finally {
-                    button.classList.remove('is-loading');
-                    button.disabled = false;
-                  }
-                },
-              },
-            },
-            svgIcon('send', 16),
-            'Send test message',
-          ),
-        ),
-      );
-    };
-    channel.addEventListener('change', renderChannelFields);
-    renderChannelFields();
-
-    const form = h(
-      'form',
-      { class: 'form-section' },
-      h('h4', { text: 'Delivery settings' }),
-      h(
-        'div',
-        { class: 'form-grid form-grid--2' },
-        h('div', { class: 'field field--full' }, h('label', { class: 'check' }, enabled, h('span', null, h('strong', { text: 'Send low-stock alerts automatically' }), h('div', { class: 'hint', text: 'One message per low-stock episode. A new alert requires restocking above the threshold first.' })))),
-        h('div', { class: 'field' }, h('label', { text: 'Alert mobile numbers' }), recipients, h('span', { class: 'hint', text: 'Comma-separated. Default: 8900381647' })),
-        h('div', { class: 'field' }, h('label', { text: 'Channel' }), channel),
-        h(
-          'div',
-          { class: 'field field--full' },
-          h('button', { class: 'btn btn--primary', type: 'submit' }, svgIcon('save', 16), 'Save alert settings'),
-        ),
-      ),
-      h(
-        'div',
-        { class: 'notice notice--info', style: { 'margin-top': '4px' } },
-        svgIcon('info', 16),
-        h('div', null, 'Low stock means stock < minimum for that product (default 12). Alerts are triggered after every sale, stock change, product edit and daily recheck. Duplicate suppression is stored per product, so refreshing or restarting never resends the same alert.'),
-      ),
-    );
-
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const button = form.querySelector('button[type=submit]');
-      button.classList.add('is-loading');
-      button.disabled = true;
-      try {
-        await api.saveAlerts({
-          enabled: enabled.checked,
-          channel: channel.value,
-          recipients: recipients.value,
-          phone: recipients.value.split(/[,\s;]+/)[0],
-        });
-        notifySuccess('Alert settings saved.', 'Saved');
-        await refresh();
-      } catch (error) {
-        notifyError(errorText(error), 'Could not save');
-      } finally {
-        button.classList.remove('is-loading');
-        button.disabled = false;
-      }
-    });
-
-    return h('div', null, form, channelHost);
   }
 
   /* -------------------------------- storage ------------------------------- */
@@ -538,7 +328,7 @@ export async function settingsView({ outlet }) {
           ),
         );
         if (!data.items.length) {
-          host.replaceChildren(emptyState({ icon: 'db', title: 'No backups yet', message: 'Create your first snapshot now — it includes products, sales, stock history and alert logs.' }));
+          host.replaceChildren(emptyState({ icon: 'db', title: 'No backups yet', message: 'Create your first snapshot now — it includes products, sales and stock history.' }));
           return;
         }
         host.replaceChildren(

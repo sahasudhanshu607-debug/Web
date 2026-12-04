@@ -3,7 +3,6 @@
 const express = require('express');
 const db = require('../db');
 const config = require('../config');
-const notify = require('../services/notifications');
 const storage = require('../services/storage');
 const reports = require('../services/reports');
 const backup = require('../services/backup');
@@ -12,7 +11,7 @@ const { text, integer, oneOf, bool, HttpError } = require('../lib/validate');
 
 const router = express.Router();
 
-const SECRET_FIELDS = ['authKey', 'accountSid', 'authToken', 'supabaseKey'];
+const SECRET_FIELDS = ['supabaseKey'];
 
 function mask(value) {
   const str = String(value || '');
@@ -28,34 +27,19 @@ function publicIntegrations(saved) {
     if (out[field]) out[`${field}Configured`] = true;
     if (out[field]) out[field] = mask(out[field]);
   }
-  for (const envKey of ['MSG91_AUTH_KEY', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN']) {
-    if (out[envKey]) out[`${envKey.toLowerCase()}Configured`] = true;
-    if (out[envKey]) out[envKey] = mask(out[envKey]);
-  }
   return out;
 }
 
 router.get('/', async (req, res) => {
   const settings = await db.getSettings();
   const storageInfo = storage.storageStatus();
-  const currentChannel = await notify.activeChannel(settings);
-  const recipients = await notify.alertRecipients(settings);
-  const channels = notify.CHANNELS.map((c) => ({
-    ...c,
-    configured: notify.isConfigured(c.id, settings.integrations || {}),
-    active: currentChannel === c.id,
-  }));
   res.json({
     shop: settings['shop'],
-    alerts: settings['alerts'],
     integrations: publicIntegrations(settings.integrations || {}),
     storage: { ...settings.storage, key: settings.storage?.supabaseKey ? mask(settings.storage.supabaseKey) : '' },
     storageStatus: storageInfo,
     backup: settings['backup'],
     backupStatus: backup.automaticBackupStatus(),
-    channels,
-    activeChannel: currentChannel,
-    recipients,
     storageUsage: await reports.storageBreakdown(),
     defaults: db.SETTING_DEFAULTS,
     user: auth.publicUser(req.user),
@@ -89,44 +73,19 @@ router.patch('/shop', async (req, res) => {
   res.json({ shop: next });
 });
 
-router.patch('/alerts', async (req, res) => {
-  const current = await db.getSetting('alerts') || {};
-  const channels = notify.CHANNELS.map((c) => c.id);
-  const recipients = Array.isArray(req.body.recipients)
-    ? req.body.recipients
-    : String(req.body.recipients ?? (current.recipients || []).join(','))
-        .split(/[,\s;]+/)
-        .filter(Boolean);
-  for (const phone of recipients) {
-    if (!/^\+?[\d\s-]{8,18}$/.test(String(phone))) {
-      throw new HttpError(400, `"${phone}" does not look like a valid mobile number.`);
-    }
-  }
-  const next = {
-    enabled: req.body.enabled === undefined ? current.enabled !== false : bool(req.body.enabled, true),
-    channel: oneOf(req.body.channel ?? current.channel, 'Notification channel', channels),
-    phone: text(req.body.phone ?? current.phone ?? recipients[0], 'Alert mobile number', { max: 20 }),
-    recipients: recipients.length ? recipients.map((r) => String(r).trim()) : [String(current.phone || '8900381647')],
-    notifyOwnerWhatsApp: bool(req.body.notifyOwnerWhatsApp, current.notifyOwnerWhatsApp || false),
-  };
-  await db.setSetting('alerts', next);
-  res.json({ alerts: next, activeChannel: await notify.activeChannel(await db.getSettings()) });
+/**
+ * The old SMS/WhatsApp alert settings endpoint is gone. The shop's default
+ * minimum stock lives in /shop, and low stock is shown in the app.
+ */
+router.patch('/alerts', (req, res) => {
+  res.status(410).json({
+    error: 'SMS and WhatsApp alerts have been removed from StockRoom. Low stock is shown on the dashboard and the Low stock page.',
+    code: 'alerts_removed',
+  });
 });
 
 router.patch('/integrations', async (req, res) => {
-  const allowed = [
-    'MSG91_AUTH_KEY',
-    'MSG91_SENDER_ID',
-    'MSG91_TEMPLATE_ID',
-    'MSG91_WHATSAPP_NUMBER',
-    'MSG91_WHATSAPP_TEMPLATE',
-    'TWILIO_ACCOUNT_SID',
-    'TWILIO_AUTH_TOKEN',
-    'TWILIO_FROM',
-    'TWILIO_WHATSAPP_FROM',
-    'SUPABASE_URL',
-    'SUPABASE_BUCKET',
-  ];
+  const allowed = ['SUPABASE_URL', 'SUPABASE_BUCKET'];
   const saved = { ...(await db.getSetting('integrations') || {}) };
   for (const key of allowed) {
     if (req.body[key] === undefined) continue;
@@ -141,7 +100,7 @@ router.patch('/integrations', async (req, res) => {
     if (!saved.SUPABASE_SERVICE_ROLE_KEY) delete saved.SUPABASE_SERVICE_ROLE_KEY;
   }
   await db.setSetting('integrations', saved);
-  res.json({ integrations: publicIntegrations(saved), activeChannel: notify.activeChannel(await db.getSettings()) });
+  res.json({ integrations: publicIntegrations(saved) });
 });
 
 router.patch('/storage', async (req, res, next) => {

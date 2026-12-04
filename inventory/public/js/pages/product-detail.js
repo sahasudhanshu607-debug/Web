@@ -120,7 +120,7 @@ export async function productDetailView({ outlet, params, navigate }) {
       null,
       h('div', { class: 'label', text: product.stock <= 0 ? 'Out of stock' : product.stock < product.minStock ? 'Low stock' : 'Available stock' }),
       h('div', { class: 'big', text: num(product.stock) }),
-      h('div', { class: 'small muted', text: `Minimum alert level: ${product.minStock} pcs` }),
+      h('div', { class: 'small muted', text: `Minimum stock level: ${product.minStock} pcs` }),
     ),
     statusBadge(product),
   );
@@ -380,7 +380,7 @@ export async function productDetailView({ outlet, params, navigate }) {
       stockAfter.textContent =
         after < 0
           ? `Only ${current.stock} in stock`
-          : `Stock after sale: ${after} pcs${after < current.minStock ? ' · will trigger a low-stock alert' : ''}`;
+          : `Stock after sale: ${after} pcs${after < current.minStock ? ' · will drop below the minimum' : ''}`;
       stockAfter.style.color = after < 0 ? 'var(--red-700)' : after < current.minStock ? 'var(--amber-600)' : '';
       if (after < 0) {
         errorBox.replaceChildren(svgIcon('alert', 16), h('span', { text: `You cannot sell more than ${current.stock} pieces.` }));
@@ -445,7 +445,7 @@ export async function productDetailView({ outlet, params, navigate }) {
         { class: 'stack' },
         h('div', { class: 'field' }, h('label', { text: 'Quantity received' }), qty),
         h('div', { class: 'field' }, h('label', { text: 'Note (optional)' }), note),
-        h('p', { class: 'small muted', text: 'This creates a dated stock-history entry and clears the low-stock alert once the quantity is at or above the threshold.' }),
+        h('p', { class: 'small muted', text: 'This creates a dated stock-history entry and removes the product from the low-stock list once the quantity is at or above the threshold.' }),
       ),
       footer: [
         h('button', { class: 'btn', type: 'button', on: { click: () => modal.close() } }, 'Cancel'),
@@ -480,15 +480,15 @@ export async function productDetailView({ outlet, params, navigate }) {
   }
 
   function openThresholdModal(current) {
-    const input = h('input', { class: 'input', type: 'number', min: '0', value: String(current.minStock), 'aria-label': 'Minimum stock alert' });
+    const input = h('input', { class: 'input', type: 'number', min: '0', value: String(current.minStock), 'aria-label': 'Minimum stock level' });
     const modal = openModal({
-      title: 'Low-stock alert threshold',
+      title: 'Minimum stock level',
       subtitle: 'Alerts fire when stock drops below this quantity',
       body: h(
         'div',
         { class: 'stack' },
         h('div', { class: 'field' }, h('label', { text: 'Minimum stock (pieces)' }), input),
-        h('div', { class: 'notice notice--info' }, svgIcon('info', 16), h('div', null, 'Default is 12 pieces. The alert is sent once per low-stock episode: after restocking above the threshold, it can fire again.')),
+        h('div', { class: 'notice notice--info' }, svgIcon('info', 16), h('div', null, 'Default is 12 pieces. Products below this level appear on the Low stock page and in the sidebar badge.')),
       ),
       footer: [
         h('button', { class: 'btn', type: 'button', on: { click: () => modal.close() } }, 'Cancel'),

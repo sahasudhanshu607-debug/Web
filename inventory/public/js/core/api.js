@@ -112,11 +112,8 @@ export const api = {
   stockHistorySummary: (params) => request(`/stock/history/summary${qs(params)}`),
   bulkRestock: (lines) => request('/stock/bulk', { method: 'POST', body: { lines } }),
 
-  /* alerts */
-  alerts: (params) => request(`/alerts${qs(params)}`),
-  testAlert: (payload) => request('/alerts/test', { method: 'POST', body: payload }),
-  resendAlert: (productId, channel) => request(`/alerts/${productId}/send`, { method: 'POST', body: { channel } }),
-  recheckAlerts: () => request('/alerts/recheck', { method: 'POST' }),
+  /* low stock watchlist */
+  lowStock: (params) => request(`/low-stock${qs(params)}`),
 
   /* reports */
   report: (params) => request(`/reports${qs(params)}`),
@@ -124,7 +121,6 @@ export const api = {
   /* settings */
   settings: () => request('/settings'),
   saveShop: (payload) => request('/settings/shop', { method: 'PATCH', body: payload }),
-  saveAlerts: (payload) => request('/settings/alerts', { method: 'PATCH', body: payload }),
   saveIntegrations: (payload) => request('/settings/integrations', { method: 'PATCH', body: payload }),
   saveStorage: (payload) => request('/settings/storage', { method: 'PATCH', body: payload }),
   testStorage: (payload) => request('/settings/storage/test', { method: 'POST', body: payload }),

@@ -28,10 +28,20 @@ const localPath = (key) => path.join(config.UPLOADS_DIR, path.basename(String(ke
 function resolveStorageConfig() {
   const saved = db.getSetting('storage') || {};
   const env = config.ENV;
+  const supabaseUrl = (saved.supabaseUrl || env.SUPABASE_URL || '').replace(/\/+$/, '');
+  const supabaseKey = saved.supabaseKey || env.SUPABASE_SERVICE_ROLE_KEY || '';
+  // An explicit choice in Settings always wins. Otherwise uploads go to the
+  // cloud as soon as credentials exist, because a serverless filesystem cannot
+  // keep photos between deployments.
+  const driver = saved.driver === 'supabase' || saved.driver === 'local'
+    ? saved.driver
+    : supabaseUrl && supabaseKey
+      ? 'supabase'
+      : 'local';
   return {
-    driver: saved.driver === 'supabase' ? 'supabase' : 'local',
-    supabaseUrl: (saved.supabaseUrl || env.SUPABASE_URL || '').replace(/\/+$/, ''),
-    supabaseKey: saved.supabaseKey || env.SUPABASE_SERVICE_ROLE_KEY || '',
+    driver,
+    supabaseUrl,
+    supabaseKey,
     bucket: saved.bucket || env.SUPABASE_BUCKET || 'product-photos',
   };
 }

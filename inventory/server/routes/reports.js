@@ -27,6 +27,6 @@ function csvRoute(builder) {
 router.get('/sales.csv', csvRoute(reports.salesCsv));
 router.get('/products.csv', csvRoute(reports.productsCsv));
 router.get('/stock-history.csv', csvRoute(reports.stockHistoryCsv));
-router.get('/alerts.csv', csvRoute(reports.alertsCsv));
+router.get('/low-stock.csv', csvRoute(reports.lowStockCsv));
 
 module.exports = router;

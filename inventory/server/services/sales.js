@@ -2,7 +2,6 @@
 
 const db = require('../db');
 const storage = require('./storage');
-const notify = require('./notifications');
 const { bad, notFound, conflict, text, number, integer } = require('../lib/validate');
 const time = require('../lib/time');
 const { round2 } = require('./products');
@@ -129,11 +128,8 @@ async function createSale(body, { req, actor = '' } = {}) {
   });
 
   const sale = await getSale(saleId);
-  const alert = await notify
-    .evaluateProduct(productId, { req, reason: 'sale' })
-    .catch((error) => ({ skipped: 'error', error: error.message }));
   const after = await db.get('SELECT stock FROM products WHERE id = ?', productId);
-  return { sale, stock: after?.stock ?? null, alert };
+  return { sale, stock: after?.stock ?? null };
 }
 
 /* --------------------------------- update -------------------------------- */
@@ -200,11 +196,7 @@ async function updateSale(id, body, { req, actor = '' } = {}) {
     );
   });
 
-  const sale = await getSale(id);
-  const alert = await notify
-    .evaluateProduct(row.product_id, { req, reason: 'sale edited' })
-    .catch((error) => ({ skipped: 'error', error: error.message }));
-  return { sale, alert };
+  return { sale: await getSale(id) };
 }
 
 /* --------------------------------- cancel -------------------------------- */
@@ -248,13 +240,7 @@ async function cancelSale(id, { req, actor = '', reason = '' } = {}) {
     );
   });
 
-  const sale = await getSale(id);
-  const alert = row.product_id
-    ? await notify
-        .evaluateProduct(row.product_id, { req, reason: 'sale cancelled' })
-        .catch((error) => ({ skipped: 'error', error: error.message }))
-    : { skipped: 'no_product' };
-  return { sale, alert };
+  return { sale: await getSale(id) };
 }
 
 /** Restore a previously cancelled sale (re-deducts stock if available). */
@@ -296,11 +282,7 @@ async function restoreSale(id, { req, actor = '' } = {}) {
     await db.run('UPDATE sales SET cancelled = 0, cancelled_at = NULL, updated_at = ? WHERE id = ?', now, id);
   });
 
-  const sale = await getSale(id);
-  const alert = await notify
-    .evaluateProduct(row.product_id, { req, reason: 'sale restored' })
-    .catch((error) => ({ skipped: 'error', error: error.message }));
-  return { sale, alert };
+  return { sale: await getSale(id) };
 }
 
 /* ------------------------------- querying ------------------------------- */

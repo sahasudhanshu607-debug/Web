@@ -1,6 +1,6 @@
 'use strict';
 
-/** Unit tests for pure helpers and the alert-suppression state machine. */
+/** Unit tests for pure helpers and the service layer. */
 
 const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -15,7 +15,6 @@ process.env.AUTO_BACKUP = '0';
 const time = require('../server/lib/time');
 const { HttpError, bad, text, number, integer, id, oneOf } = require('../server/lib/validate');
 const reports = require('../server/services/reports');
-const notify = require('../server/services/notifications');
 const db = require('../server/db');
 const products = require('../server/services/products');
 const sales = require('../server/services/sales');
@@ -24,7 +23,6 @@ before(async () => {
   // Settings rows used by the services.
   const shop = await db.getSetting('shop');
   await db.setSetting('shop', { ...shop, timezone: 'Asia/Kolkata', default_min_stock: 12 });
-  await db.setSetting('alerts', { enabled: true, channel: 'test', phone: '8900381647', recipients: ['8900381647'] });
 });
 
 after(() => {
@@ -95,105 +93,73 @@ describe('CSV export', () => {
   });
 });
 
-const realFetch = globalThis.fetch;
-const sentMessages = [];
+describe('low-stock watchlist', () => {
+  test('products below their minimum are reported, not messaged', async () => {
+    const product = await products.createProduct({
+      name: 'Watchlist Product',
+      stock: 20,
+      minStock: 12,
+      sellingPrice: 50,
+      purchasePrice: 40,
+    });
+    assert.equal(product.stock, 20);
 
-/** Point the shop at a fake MSG91 account and capture outbound sends. */
-async function useAcceptingProvider(enabled = true) {
-  const base = await db.getSettings();
-  await db.setSetting('alerts', { ...base.alerts, enabled: true, channel: enabled ? 'msg91' : 'test' });
-  await db.setSetting('integrations', enabled ? { MSG91_AUTH_KEY: 'unit-test-key', MSG91_SENDER_ID: 'SHOP' } : {});
-  sentMessages.length = 0;
-}
-
-describe('low-stock alert state machine', () => {
-  before(() => {
-    globalThis.fetch = async (url, options = {}) => {
-      sentMessages.push(String(url.includes('sendhttp') ? new URLSearchParams(options.body).get('mobiles') : url));
-      return new Response('1234567890', { status: 200 });
+    // Selling below the minimum must not attempt any outbound message.
+    const realFetch = globalThis.fetch;
+    let outbound = 0;
+    globalThis.fetch = async () => {
+      outbound += 1;
+      return new Response('should never be called', { status: 200 });
     };
-  });
-  after(() => {
-    globalThis.fetch = realFetch;
-  });
+    try {
+      const result = await sales.createSale({ productId: product.id, quantity: 9 });
+      assert.equal(result.sale.quantity, 9);
+      assert.equal(result.stock, 11);
+      assert.ok(!('alert' in result), 'sale response no longer carries alert attempts');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    assert.equal(outbound, 0, 'no SMS/WhatsApp/call request is made');
 
-  test('message contains every required field', () => {
-    const message = notify.lowStockMessage({
-      productName: 'Amul Butter',
-      producer: 'Amul',
-      stock: 8,
-      threshold: 12,
-      shopName: 'Saha Stores',
-    });
-    assert.match(message, /^LOW STOCK ALERT!/);
-    assert.match(message, /Product: Amul Butter/);
-    assert.match(message, /Producer: Amul/);
-    assert.match(message, /Remaining Stock: 8 Pieces\./);
-    assert.match(message, /Please restock this product\./);
-    assert.match(message, /Saha Stores/);
-  });
+    const refreshed = await products.getProduct(product.id);
+    assert.equal(refreshed.stock, 11);
+    assert.equal(refreshed.isLow, true);
+    assert.ok(!('alertActive' in refreshed), 'alert_active is gone from the product shape');
 
-  test('phone numbers are normalised to E.164', () => {
-    assert.equal(notify.normalisePhone('8900381647'), '+918900381647');
-    assert.equal(notify.normalisePhone('+91 89003 81647'), '+918900381647');
-    assert.equal(notify.normalisePhone('918900381647'), '+918900381647');
-  });
+    const low = await products.listProducts({ filter: 'low' });
+    assert.ok(low.items.some((p) => p.id === product.id), 'low filter still works');
 
-  test('falls back to the simulator when no provider keys exist', async () => {
-    const settings = await db.getSettings();
-    assert.equal(await notify.activeChannel({ ...settings, integrations: {} }), 'test');
-    const configured = await notify.activeChannel({
-      ...settings,
-      integrations: { MSG91_AUTH_KEY: 'key' },
-      alerts: { ...settings.alerts, channel: 'msg91' },
-    });
-    assert.equal(configured, 'msg91');
+    // Restocking above the minimum removes it from the watchlist.
+    const restocked = await products.addStock(product.id, { quantity: 5, note: 'restock' });
+    assert.equal(restocked.stock, 16);
+    assert.equal(restocked.isLow, false);
+    const after = await products.listProducts({ filter: 'low' });
+    assert.ok(!after.items.some((p) => p.id === product.id));
   });
 
-  test('one alert per low-stock episode, re-armed only after restocking', async () => {
-    await useAcceptingProvider(true);
-    const sent = sentMessages;
-    const product = await products.createProduct({ name: 'Alert Episode Product', stock: 20, minStock: 12, sellingPrice: 50 });
-    assert.equal((await db.get('SELECT alert_active FROM products WHERE id = ?', product.id)).alert_active, 0);
-
-    // Drop from 20 → 10 (below 12): first alert. applyStockChange treats a
-    // positive `add` as stock coming in, so removing 10 is a target change.
-    const first = await products.applyStockChange(product.id, { target: 10, type: 'adjustment' });
-    assert.equal(first.next, 10);
-    const r1 = await notify.evaluateProduct(product.id, {});
-    assert.equal(r1.sent, true, 'first crossing sends');
-    assert.equal(sent.length, 1);
-
-    // Another drop inside the same episode: suppressed.
-    await products.applyStockChange(product.id, { target: 8, type: 'adjustment' });
-    const r2 = await notify.evaluateProduct(product.id, {});
-    assert.equal(r2.skipped, 'already_alerted', 'no duplicate alert');
-    assert.equal(sent.length, 1);
-
-    // Restock above threshold: alert re-arms.
-    await products.applyStockChange(product.id, { add: 15, type: 'stock_in' });
-    const r3 = await notify.evaluateProduct(product.id, {});
-    assert.equal(r3.skipped, 'stock_ok');
-    assert.equal((await db.get('SELECT alert_active FROM products WHERE id = ?', product.id)).alert_active, 0);
-
-    // Drop again: a new alert is allowed.
-    await products.applyStockChange(product.id, { target: 3, type: 'adjustment' });
-    const r4 = await notify.evaluateProduct(product.id, {});
-    assert.equal(r4.sent, true, 'second episode sends again');
-    assert.equal(sent.length, 2);
+  test('the old alert settings table and endpoint are gone', async () => {
+    const lowStock = require('../server/routes/low-stock');
+    assert.ok(lowStock, 'low-stock route module loads');
+    const settingsRoute = require('../server/routes/settings');
+    assert.ok(settingsRoute, 'settings route module loads');
+    const notifyModule = (() => {
+      try {
+        return require.resolve('../server/services/notifications');
+      } catch {
+        return null;
+      }
+    })();
+    assert.equal(notifyModule, null, 'notifications service deleted');
   });
 
-  test('failed sends are recorded as failed, never as sent', async () => {
-    const product = await products.createProduct({ name: 'Offline Provider Product', stock: 15, minStock: 12, sellingPrice: 20 });
-    await products.applyStockChange(product.id, { target: 10, type: 'adjustment' });
-    await useAcceptingProvider(false);
-    const result = await notify.evaluateProduct(product.id, {});
-    assert.equal(result.sent, false);
-    const row = await db.get('SELECT * FROM low_stock_alerts WHERE product_id = ? ORDER BY id DESC LIMIT 1', product.id);
-    assert.equal(row.status, 'failed');
-    assert.match(row.error, /No SMS\/WhatsApp provider is configured/);
-    // The episode stays un-armed so a later successful send can still happen.
-    assert.equal((await db.get('SELECT alert_active FROM products WHERE id = ?', product.id)).alert_active, 0);
+  test('low-stock CSV lists only products below their minimum', async () => {
+    const product = await products.createProduct({ name: 'CSV Low Product', stock: 4, minStock: 12, sellingPrice: 10 });
+    const csv = await reports.lowStockCsv();
+    assert.match(csv.filename, /^low-stock\.csv$/);
+    assert.match(csv.content, /Units short/);
+    assert.ok(csv.content.includes('CSV Low Product'));
+    assert.ok(csv.rows >= 1);
+    void product;
   });
 });
 
@@ -254,5 +220,27 @@ describe('SKU generation', () => {
     await products.deleteProduct(b.id, { confirmName: b.name });
     const c = await products.createProduct({ name: 'SKU C', stock: 0 });
     assert.notEqual(c.sku, b.sku, 'deleted SKUs are not recycled');
+  });
+});
+
+describe('shop-day boundary', () => {
+  test("the shop's date is used, not the server's UTC date", async () => {
+    // The SPA derives "today" for the register/history/reports filters. A shop in
+    // Asia/Kolkata just after midnight local time is still on the previous UTC
+    // date, which used to leave the register showing an empty day.
+    const { todayISO } = await import('../public/js/core/dom.js');
+    const instant = new Date('2026-12-04T18:41:00Z'); // 00:11 on 5 Dec IST
+    const ist = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(instant);
+    assert.equal(ist, '2026-12-05');
+    assert.equal(time.shopDate(instant, 'Asia/Kolkata'), ist, 'server and client agree on the shop day');
+    assert.equal(time.shopDate(instant, 'UTC'), '2026-12-04');
+    // todayISO with no argument resolves through the shop time zone in state.
+    assert.match(todayISO('Asia/Kolkata'), /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(todayISO(), /^\d{4}-\d{2}-\d{2}$/);
   });
 });

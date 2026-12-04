@@ -41,15 +41,11 @@ const INTEGER_COLUMNS = new Set([
   'sale_id',
   'stock',
   'min_stock',
-  'alert_active',
   'quantity',
   'prev_stock',
   'added',
   'sold',
   'new_stock',
-  'remaining_stock',
-  'threshold',
-  'is_test',
   'cancelled',
   'sort_order',
   'size',
@@ -120,7 +116,7 @@ function tablesWithId() {
       .then((result) => new Set(result.rows.map((row) => row.table_name)))
       .catch(() => {
         idTablesPromise = null;
-        return new Set(['products', 'product_photos', 'sales', 'stock_movements', 'low_stock_alerts', 'users']);
+        return new Set(['products', 'product_photos', 'sales', 'stock_movements', 'users']);
       });
   }
   return idTablesPromise;

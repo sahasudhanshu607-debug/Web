@@ -8,6 +8,7 @@ export const state = {
   summary: null,
   currency: 'INR',
   shopName: 'StockRoom',
+  shopTimezone: 'Asia/Kolkata',
   lowStockCount: 0,
   online: navigator.onLine,
 };

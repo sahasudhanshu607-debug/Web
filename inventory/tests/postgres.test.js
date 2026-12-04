@@ -25,7 +25,6 @@ let products;
 let sales;
 let stock;
 let reports;
-let notify;
 let auth;
 
 before(async () => {
@@ -43,7 +42,6 @@ before(async () => {
   sales = require('../server/services/sales');
   stock = require('../server/services/stock');
   reports = require('../server/services/reports');
-  notify = require('../server/services/notifications');
   auth = require('../server/services/auth');
 });
 
@@ -135,7 +133,6 @@ describe('Postgres dialect', () => {
     const stats = await products.stats();
     assert.equal(typeof stats.products, 'number');
     assert.equal(stats.products, 1);
-    assert.equal(typeof stats.alertsSent, 'number');
     assert.equal(stats.stockValue, 1500, '15 units × ₹100');
   });
 
@@ -151,33 +148,36 @@ describe('Postgres dialect', () => {
   });
 
   test('all four CSV exports build', async () => {
-    for (const build of [reports.salesCsv, reports.productsCsv, reports.stockHistoryCsv, reports.alertsCsv]) {
+    for (const build of [reports.salesCsv, reports.productsCsv, reports.stockHistoryCsv, reports.lowStockCsv]) {
       const csv = await build({});
       assert.ok(csv.filename.endsWith('.csv'));
       assert.ok(csv.content.startsWith('\ufeff'));
     }
   });
 
-  test('one alert per low-stock episode with honest failure logging', async () => {
+  test('low stock is reported as data and never messaged', async () => {
     const product = await products.createProduct({
-      name: 'Alert On Postgres',
+      name: 'Low On Postgres',
       stock: 15,
       minStock: 12,
       sellingPrice: 20,
     });
     await products.applyStockChange(product.id, { target: 10, type: 'adjustment' });
 
-    const first = await notify.evaluateProduct(product.id, {});
-    assert.equal(first.sent, false, 'no provider configured');
-    const row = await db.get(
-      'SELECT status, error FROM low_stock_alerts WHERE product_id = ? ORDER BY id DESC LIMIT 1',
-      product.id,
-    );
-    assert.equal(row.status, 'failed');
-    assert.match(row.error, /No SMS\/WhatsApp provider/);
+    const low = await products.listProducts({ filter: 'low' });
+    const row = low.items.find((p) => p.id === product.id);
+    assert.ok(row, 'product appears in the low-stock filter');
+    assert.equal(row.stock, 10);
+    assert.ok(!('alertActive' in row));
 
-    // A failed attempt must not mark the episode as alerted.
-    assert.equal((await db.get('SELECT alert_active FROM products WHERE id = ?', product.id)).alert_active, 0);
+    // The delivery log table is gone from the Postgres schema.
+    await assert.rejects(
+      db.get('SELECT COUNT(*) AS n FROM low_stock_alerts'),
+      /relation .* does not exist|no such table/i,
+    );
+
+    const csv = await reports.lowStockCsv({});
+    assert.ok(csv.content.includes('Low On Postgres'));
   });
 
   test('product deletion keeps its historical sales', async () => {

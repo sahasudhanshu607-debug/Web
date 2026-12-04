@@ -157,37 +157,36 @@ async function stockHistoryCsv(query = {}) {
   return { filename: `stock-history-${from}-to-${to}.csv`, content: toCsv(headers, body), rows: rows.length };
 }
 
-async function alertsCsv() {
-  const rows = await db.all('SELECT * FROM low_stock_alerts ORDER BY created_at DESC LIMIT 5000');
+async function lowStockCsv() {
+  const rows = await db.all(
+    `SELECT sku, name, producer, stock, min_stock, purchase_price, selling_price, updated_at
+       FROM products WHERE stock < min_stock ORDER BY (min_stock - stock) DESC, name ASC`,
+  );
   const headers = [
-    'Alert ID',
-    'Created',
+    'SKU',
     'Product',
     'Producer',
-    'Remaining stock',
-    'Threshold',
-    'Channel',
-    'Sent to',
-    'Status',
-    'Provider message id',
-    'Error',
-    'Test',
+    'Stock',
+    'Min stock',
+    'Units short',
+    'Purchase price (INR)',
+    'Selling price (INR)',
+    'Stock value (INR)',
+    'Last updated',
   ];
   const body = rows.map((r) => [
-    r.created_at,
-    r.created_at,
-    r.product_name,
+    r.sku,
+    r.name,
     r.producer,
-    r.remaining_stock,
-    r.threshold,
-    r.channel,
-    r.phone,
-    r.status,
-    r.provider_message_id,
-    r.error,
-    r.is_test ? 'yes' : 'no',
+    r.stock,
+    r.min_stock,
+    Math.max(r.min_stock - r.stock, 0),
+    Number(r.purchase_price).toFixed(2),
+    Number(r.selling_price).toFixed(2),
+    (r.stock * r.purchase_price).toFixed(2),
+    r.updated_at,
   ]);
-  return { filename: 'low-stock-alerts.csv', content: toCsv(headers, body), rows: rows.length };
+  return { filename: 'low-stock.csv', content: toCsv(headers, body), rows: rows.length };
 }
 
 /** Revenue by date, top products, margins and stock valuation for Reports. */
@@ -314,7 +313,7 @@ module.exports = {
   salesCsv,
   productsCsv,
   stockHistoryCsv,
-  alertsCsv,
+  lowStockCsv,
   report,
   resolveRange,
   storageBreakdown,

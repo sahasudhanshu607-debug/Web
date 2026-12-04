@@ -1788,64 +1788,7 @@ table.data .actions-cell .btn {
   padding: 0 0 0 6px;
 }
 
-/* --------------------------------- alerts -------------------------------- */
-.alert-card {
-  border: 1px solid var(--red-100);
-  background: linear-gradient(180deg, #fff, var(--red-50));
-  border-radius: var(--radius-lg);
-  padding: 14px;
-  display: grid;
-  gap: 10px;
-}
-.alert-card-head {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-.alert-card img {
-  width: 46px;
-  height: 46px;
-  border-radius: 10px;
-  object-fit: cover;
-  border: 1px solid var(--red-100);
-  background: #fff;
-}
-.alert-list {
-  display: grid;
-  gap: 10px;
-}
-.alert-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 620;
-  padding: 2px 8px;
-  border-radius: 99px;
-}
-.alert-status--sent {
-  background: var(--green-50);
-  color: var(--green-700);
-}
-.alert-status--failed {
-  background: var(--red-50);
-  color: var(--red-700);
-}
-.alert-status--simulated {
-  background: var(--amber-50);
-  color: var(--amber-600);
-}
-.alert-preview {
-  background: #101828;
-  color: #e6eaf2;
-  border-radius: var(--radius);
-  padding: 12px 14px;
-  font-size: 12.5px;
-  white-space: pre-wrap;
-  line-height: 1.55;
-  font-family: var(--mono);
-  overflow-x: auto;
-}
+/* --------------------------------- notices ------------------------------- */
 .notice {
   display: flex;
   gap: 10px;
@@ -2487,7 +2430,7 @@ table.data .actions-cell .btn {
 }
 
 /* Topbar "Add product" button keeps its label on wide screens and collapses to
-   an icon on phones so it fits beside the alerts bell. */
+   an icon on phones so it fits beside the low-stock bell. */
 @media (max-width: 560px) {
   .add-product-label { display: none; }
 }

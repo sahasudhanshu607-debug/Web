@@ -43,7 +43,6 @@ router.get('/', async (req, res, next) => {
     lowStock: lowList.map((p) => products.serialize(p, photoMap.get(p.id) || [], settings)),
     trend: await sparkline(14),
     topProducts: (await sales.summary({})).topProducts,
-    alerts: await db.all('SELECT * FROM low_stock_alerts ORDER BY created_at DESC LIMIT 5'),
     storage: storage.storageStatus(),
     shop: {
       name: settings['shop']?.name || 'StockRoom',

@@ -418,11 +418,12 @@ describe('UI: selling and the daily register', () => {
   });
 });
 
-describe('low stock alerts', () => {
-  test('crossing the threshold logs exactly one attempt per episode', async () => {
+describe('low stock watchlist', () => {
+  test('selling below the minimum lists the product and sends nothing', async () => {
     const cookie = await loginCookie();
     const product = await fetch(`${BASE}/api/products/${productId}`, { headers: { cookie } }).then((r) => r.json());
-    // Above threshold first.
+
+    // Make sure we start above the threshold.
     if (product.stock < product.minStock) {
       await fetch(`${BASE}/api/products/${productId}/stock`, {
         method: 'POST',
@@ -436,60 +437,64 @@ describe('low stock alerts', () => {
       headers: { cookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({ productId, quantity: 6 }),
     }).then((r) => r.json());
-    assert.ok(sellDown.alert, 'sale response includes alert evaluation');
+    assert.ok(sellDown.sale, 'sale is recorded');
+    assert.equal(sellDown.alert, undefined, 'no alert attempt is attached to the sale');
 
-    const alerts = await fetch(`${BASE}/api/alerts`, { headers: { cookie } }).then((r) => r.json());
-    const forProduct = alerts.alerts.filter((a) => a.product_name.includes('UI Test Amul Butter'));
-    assert.ok(forProduct.length >= 1, 'an alert attempt is logged');
-    const first = forProduct[0];
-    assert.ok(['failed', 'sent', 'simulated'].includes(first.status), `status is a real outcome (${first.status})`);
-    assert.notEqual(first.status, 'sent', 'never claims delivery when no provider is configured');
-    assert.match(first.message, /LOW STOCK ALERT!/);
-    assert.match(first.message, /Remaining Stock: \d+ Pieces\./);
+    const low = await fetch(`${BASE}/api/low-stock`, { headers: { cookie } }).then((r) => r.json());
+    assert.ok(Array.isArray(low.lowStock));
+    assert.equal(low.alerts, undefined, 'delivery log is gone');
+    assert.equal(low.alertSettings, undefined, 'provider settings are gone');
 
-    const countBefore = alerts.alerts.length;
-    // Additional sales inside the same episode must not spam.
-    await fetch(`${BASE}/api/sales`, {
-      method: 'POST',
-      headers: { cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productId, quantity: 1 }),
-    });
-    const after = await fetch(`${BASE}/api/alerts`, { headers: { cookie } }).then((r) => r.json());
-    const soldAgain = after.alerts.filter((a) => a.product_name.includes('UI Test Amul Butter')).length;
-    const beforeCount = forProduct.length;
-    if (first.status !== 'sent') {
-      // failed attempts are retried on the next trigger by design; sent ones are not.
-      assert.ok(soldAgain >= beforeCount, 'attempts are recorded');
-    } else {
-      assert.equal(soldAgain, beforeCount, 'no duplicate delivered alert');
+    const mine = low.lowStock.find((p) => p.id === productId);
+    assert.ok(mine, 'product shows up in the low-stock watchlist');
+    assert.ok(mine.stock < mine.minStock);
+    assert.equal(typeof low.totals.low, 'number');
+    assert.equal(typeof mine.alertActive, 'undefined', 'alert_active column is gone');
+
+    // The removed endpoints must not exist any more.
+    for (const [path, method] of [
+      ['/api/alerts/test', 'POST'],
+      [`/api/alerts/${productId}/send`, 'POST'],
+      ['/api/alerts/recheck', 'POST'],
+    ]) {
+      const response = await fetch(`${BASE}${path}`, {
+        method,
+        headers: { cookie, 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      assert.equal(response.status, 404, `${path} is gone`);
     }
-    assert.ok(after.alerts.length >= countBefore, 'log kept');
-  });
-
-  test('test message reports provider failure honestly', async () => {
-    const cookie = await loginCookie();
-    const response = await fetch(`${BASE}/api/alerts/test`, {
-      method: 'POST',
+    const oldSettings = await fetch(`${BASE}/api/settings/alerts`, {
+      method: 'PATCH',
       headers: { cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to: '8900381647' }),
+      body: JSON.stringify({ enabled: true }),
     });
-    const body = await response.json();
-    assert.equal(response.status, 502, 'not reported as success without a provider');
-    assert.equal(body.ok, false);
-    assert.match(body.error, /No SMS\/WhatsApp provider is configured|MSG91|Twilio/i);
+    assert.equal(oldSettings.status, 410, 'alert settings endpoint reports removal');
   });
 
-  test('low stock page lists the product and the delivery log', async () => {
+  test('low-stock CSV export lists the product', async () => {
+    const cookie = await loginCookie();
+    const response = await fetch(`${BASE}/api/reports/low-stock.csv`, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.match(text, /Units short/);
+    assert.ok(text.includes('UI Test Amul Butter'));
+    const old = await fetch(`${BASE}/api/reports/alerts.csv`, { headers: { cookie } });
+    assert.equal(old.status, 404, 'old alert log export removed');
+  });
+
+  test('low stock page lists the product with a restock action', async () => {
     const app = await createApp({ baseUrl: BASE, credentials: ADMIN });
     try {
       await app.boot();
       app.window.location.hash = '#/low-stock';
       await app.waitFor(() => app.document.querySelector('.card'), { label: 'low stock page' });
-      await app.waitFor(() => app.document.body.textContent.includes('Notification delivery log'), { label: 'delivery log' });
-      assert.ok(app.document.body.textContent.includes('UI Test Amul Butter'), 'product appears in the alert watchlist');
-      assert.ok(app.document.querySelector('.alert-preview'), 'message preview rendered');
+      await app.waitFor(() => app.document.body.textContent.includes('UI Test Amul Butter'), {
+        label: 'low stock row',
+      });
       const body = app.document.body.textContent;
-      assert.ok(/Provider not configured|SMS provider not configured yet/.test(body), 'honest configuration state');
+      assert.ok(!/SMS|WhatsApp|Send test message/.test(body), 'no messaging UI is left');
+      assert.ok(/Restock/.test(body), 'restock action available');
     } finally {
       app.close();
     }
@@ -579,7 +584,7 @@ describe('UI: stock management and settings', () => {
     }
   });
 
-  test('settings save shop profile and alert recipients', async () => {
+  test('settings save the shop profile and reject the removed alert settings', async () => {
     const cookie = await loginCookie();
     const shop = await fetch(`${BASE}/api/settings/shop`, {
       method: 'PATCH',
@@ -592,9 +597,11 @@ describe('UI: stock management and settings', () => {
       method: 'PATCH',
       headers: { cookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: true, channel: 'msg91', recipients: ['8900381647'] }),
-    }).then((r) => r.json());
-    assert.deepEqual(alerts.alerts.recipients, ['8900381647']);
-    assert.equal(alerts.activeChannel, 'test', 'fallback to simulator when MSG91 key is missing');
+    });
+    assert.equal(alerts.status, 410, 'the SMS/WhatsApp alert settings endpoint is retired');
+    const body = await alerts.json();
+    assert.equal(body.code, 'alerts_removed');
+    assert.match(body.error, /removed/i);
   });
 
   test('settings page exposes every tab', async () => {
@@ -604,9 +611,10 @@ describe('UI: stock management and settings', () => {
       app.window.location.hash = '#/settings';
       await app.waitFor(() => app.document.querySelector('.tabs'), { label: 'settings tabs' });
       const labels = [...app.document.querySelectorAll('.tabs button')].map((b) => b.textContent);
-      for (const label of ['Shop profile', 'Alerts & SMS', 'Photo storage', 'Backups & export', 'Account & security']) {
+      for (const label of ['Shop profile', 'Photo storage', 'Backups & export', 'Account & security']) {
         assert.ok(labels.some((l) => l.includes(label)), `${label} tab exists`);
       }
+      assert.ok(!labels.some((l) => /SMS|Alerts/i.test(l)), 'the SMS/WhatsApp tab is gone');
     } finally {
       app.close();
     }

@@ -14,7 +14,7 @@ const NAV = [
       { path: '/products/new', label: 'Add New Product', icon: 'plus' },
       { path: '/stock', label: 'Stock Management', icon: 'package' },
       { path: '/stock-history', label: 'Stock History', icon: 'history' },
-      { path: '/low-stock', label: 'Low Stock Alerts', icon: 'bell', alertBadge: true },
+      { path: '/low-stock', label: 'Low Stock', icon: 'bell', alertBadge: true },
     ],
   },
   {
@@ -35,7 +35,7 @@ const TITLES = {
   '/sales': ['Daily Sales Register', 'Every sale, saved permanently'],
   '/stock': ['Stock Management', 'Restock and correct quantities'],
   '/stock-history': ['Stock History', 'Every stock movement'],
-  '/low-stock': ['Low Stock Alerts', 'Automatic notification status'],
+  '/low-stock': ['Low Stock', 'Products below their minimum level'],
   '/reports': ['Reports', 'Performance, valuation and exports'],
   '/settings': ['Settings', 'Shop, alerts, storage and backups'],
 };
@@ -141,7 +141,7 @@ export function buildShell() {
       { class: 'topbar-actions' },
       h(
         'a',
-        { class: 'icon-btn', href: '#/low-stock', title: 'Low stock alerts', 'aria-label': 'Low stock alerts' },
+        { class: 'icon-btn', href: '#/low-stock', title: 'Low stock', 'aria-label': 'Low stock' },
         svgIcon('bell', 18),
       ),
       h(
@@ -207,7 +207,7 @@ export function updateLowBadge(count) {
   badge.textContent = String(count || 0);
   badge.classList.toggle('is-zero', !count);
   const bell = document.querySelector('.topbar-actions a[href="#/low-stock"]');
-  if (bell) bell.setAttribute('aria-label', count ? `Low stock alerts (${count} products low)` : 'Low stock alerts');
+  if (bell) bell.setAttribute('aria-label', count ? `Low stock (${count} products below minimum)` : 'Low stock');
 }
 
 export function setPageTitle(path) {

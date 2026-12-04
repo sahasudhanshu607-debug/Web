@@ -79,7 +79,7 @@ export function openSellModal(product, { onComplete, suggestedQuantity = 1 } = {
     totalEl.textContent = money(total, state.currency);
     const after = product.stock - quantity;
     stockAfterEl.textContent = `Stock after sale: ${num(after)} of ${num(product.stock)}${
-      after < product.minStock ? ' · triggers low-stock alert' : ''
+      after < product.minStock ? ' · below minimum, appears in Low stock' : ''
     }`;
     stockAfterEl.style.color = after < product.minStock ? 'var(--red-700)' : 'var(--muted)';
     const diff = Math.round((unitPrice - listPrice) * 100) / 100;
@@ -243,19 +243,6 @@ export function openSellModal(product, { onComplete, suggestedQuantity = 1 } = {
         note: noteInput.value.trim(),
       });
       modal.close('sold');
-      const alertInfo = result.alert;
-      if (alertInfo?.attempts?.length) {
-        const sent = alertInfo.attempts.filter((a) => a.status === 'sent').length;
-        const failed = alertInfo.attempts.filter((a) => a.status === 'failed').length;
-        if (sent) {
-          notifySuccess(`Sale saved. Low-stock alert sent to ${alertInfo.attempts.filter((a) => a.status === 'sent').map((a) => a.to).join(', ')}.`, 'Stock below threshold');
-        } else if (failed) {
-          notifyError(
-            `Sale saved, but the low-stock alert could not be delivered: ${alertInfo.attempts[0].error || 'provider error'}`,
-            'Alert not sent',
-          );
-        }
-      }
       notifySuccess(`${totalQty} × ${product.name} sold for ${money(result.sale.total, state.currency)}.`, 'Sale recorded');
       emitDataChanged({ type: 'sale', saleId: result.sale.id });
       if (onComplete) onComplete(result);

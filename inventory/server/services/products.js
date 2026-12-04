@@ -2,7 +2,6 @@
 
 const db = require('../db');
 const storage = require('./storage');
-const notify = require('./notifications');
 const { HttpError, bad, notFound, conflict, text, number, integer } = require('../lib/validate');
 const time = require('../lib/time');
 
@@ -23,8 +22,6 @@ function photoRow(row) {
 
 function serialize(row, photos, settings) {
   const list = (photos || []).map(photoRow);
-  const threshold = settings?.['shop']?.default_min_stock ?? 12;
-  void threshold;
   const isLow = row.stock < row.min_stock;
   const out = row.stock <= 0;
   return {
@@ -37,7 +34,6 @@ function serialize(row, photos, settings) {
     sellingPrice: row.selling_price,
     stock: row.stock,
     minStock: row.min_stock,
-    alertActive: Boolean(row.alert_active),
     addedAt: row.added_at,
     updatedAt: row.updated_at,
     photos: list,
@@ -106,7 +102,6 @@ async function listProducts(query = {}) {
   if (filter === 'low') where.push('p.stock < p.min_stock');
   else if (filter === 'out') where.push('p.stock <= 0');
   else if (filter === 'available') where.push('p.stock >= p.min_stock');
-  else if (filter === 'alerted') where.push('p.alert_active = 1');
 
   if (query.category) {
     // reserved for future categories — accepted but ignored when unknown
@@ -218,12 +213,7 @@ async function createProduct(body, photos = []) {
   });
 
   if (photos.length) await attachPhotos(productId, photos);
-  const product = await getProduct(productId);
-  // Adding a product already below threshold should alert immediately.
-  await notify.evaluateProduct(productId, { reason: 'product created' }).catch((error) => {
-    console.error('[alerts] evaluation failed', error.message);
-  });
-  return product;
+  return await getProduct(productId);
 }
 
 async function attachPhotos(productId, files) {
@@ -308,16 +298,12 @@ async function updateProduct(id, body, newPhotos = []) {
     });
   }
 
-  // Editing the threshold can push an existing product into the low-stock state.
-  await notify.evaluateProduct(id, { reason: 'product updated' }).catch((error) => {
-    console.error('[alerts] evaluation failed', error.message);
-  });
   return await getProduct(id);
 }
 
 /**
  * Central stock mutation used by stock management. Always writes a movement
- * row inside the same transaction, then re-evaluates low-stock alerts.
+ * row inside the same transaction.
  */
 async function applyStockChange(productId, { target, add, type = 'adjustment', note = '', actor = '', movedAt = null }) {
   const row = await db.get('SELECT * FROM products WHERE id = ?', productId);
@@ -358,14 +344,12 @@ async function applyStockChange(productId, { target, add, type = 'adjustment', n
 async function addStock(productId, { quantity, note, actor }) {
   const qty = integer(quantity, 'Quantity to add', { min: 1, max: 1e6 });
   const result = await applyStockChange(productId, { add: qty, type: 'stock_in', note, actor });
-  await notify.evaluateProduct(productId, { reason: 'stock added' }).catch((e) => console.error(e.message));
   return { ...(await getProduct(productId)), change: result };
 }
 
 async function correctStock(productId, { target, note, actor }) {
   const next = integer(target, 'New stock quantity', { min: 0, max: 1e7 });
   const result = await applyStockChange(productId, { target: next, type: 'adjustment', note, actor });
-  await notify.evaluateProduct(productId, { reason: 'stock adjusted' }).catch((e) => console.error(e.message));
   return { ...(await getProduct(productId)), change: result };
 }
 
@@ -384,7 +368,6 @@ async function deleteProduct(productId, { confirmName, actor = '' }) {
     // Photo files stay on disk so old sale receipts keep their pictures.
     await db.run('UPDATE sales SET product_id = NULL WHERE product_id = ?', productId);
     await db.run('UPDATE stock_movements SET product_id = NULL WHERE product_id = ?', productId);
-    await db.run('UPDATE low_stock_alerts SET product_id = NULL WHERE product_id = ?', productId);
     await db.run('DELETE FROM products WHERE id = ?', productId);
   });
 
@@ -393,11 +376,10 @@ async function deleteProduct(productId, { confirmName, actor = '' }) {
 }
 
 async function setMinStock(productId, minStock) {
-  const next = integer(minStock, 'Minimum stock alert', { min: 0, max: 1e6 });
+  const next = integer(minStock, 'Minimum stock level', { min: 0, max: 1e6 });
   const row = await db.get('SELECT id FROM products WHERE id = ?', productId);
   if (!row) throw notFound('Product');
   await db.run('UPDATE products SET min_stock = ?, updated_at = ? WHERE id = ?', next, db.nowIso(), productId);
-  await notify.evaluateProduct(productId, { reason: 'threshold changed' }).catch(() => {});
   return await getProduct(productId);
 }
 
@@ -433,8 +415,6 @@ async function stats() {
     todayTransactions: todays.sales,
     totalSales: salesCount,
     lastUpdated: lastMovement?.at || null,
-    alertsSent: Number((await db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'sent'")).n),
-    alertsFailed: Number((await db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'failed'")).n),
   };
 }
 

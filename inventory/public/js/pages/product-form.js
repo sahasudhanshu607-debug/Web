@@ -1,4 +1,4 @@
-/** Add / edit product — photos, pricing, stock and alert threshold. */
+/** Add / edit product — photos, pricing, stock and minimum level. */
 
 import { h, svgIcon, money, num, dateLabel } from '../core/dom.js';
 import { api } from '../core/api.js';
@@ -91,11 +91,11 @@ export async function productFormView({ outlet, params, navigate }) {
     min: 0,
     hint: isEdit ? 'Changing this writes a stock correction to history' : 'Pieces available right now',
   });
-  const minStockInput = textInput('minStock', 'Minimum stock alert', defaults.minStock, {
+  const minStockInput = textInput('minStock', 'Minimum stock level', defaults.minStock, {
     inputmode: 'numeric',
     type: 'number',
     min: 0,
-    hint: 'Low-stock alert fires below this quantity (default 12).',
+    hint: 'The product appears on the Low stock page below this quantity (default 12).',
   });
   const descriptionInput = h('textarea', {
     class: 'textarea',
@@ -234,7 +234,7 @@ export async function productFormView({ outlet, params, navigate }) {
     }
     if (!tiles.length) {
       strip.replaceChildren(
-        h('p', { class: 'small muted', text: 'No photos yet. Add at least one photo so sales and alerts can show the product image.' }),
+        h('p', { class: 'small muted', text: 'No photos yet. Add at least one photo so product cards and sales can show the image.' }),
       );
     } else {
       strip.replaceChildren(...tiles);
@@ -294,7 +294,7 @@ export async function productFormView({ outlet, params, navigate }) {
       'div',
       { class: 'form-section' },
       h('h4', { text: 'Photos' }),
-      h('p', { text: 'Upload one or more photos. The first photo is used on cards, sales and alert messages.' }),
+      h('p', { text: 'Upload one or more photos. The first photo is used on product cards and sales.' }),
       dropzone,
       fileInput,
       strip,
@@ -350,7 +350,7 @@ export async function productFormView({ outlet, params, navigate }) {
             h(
               'div',
               null,
-              'When stock drops below the minimum, an SMS/WhatsApp alert is sent to the number in Settings → Alerts. Entering opening stock here also writes the first stock-history entry.',
+              'When stock drops below the minimum the product shows up on the Low stock page. Entering opening stock here also writes the first stock-history entry.',
             ),
           ),
         ),

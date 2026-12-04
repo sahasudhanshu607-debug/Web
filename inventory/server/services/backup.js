@@ -71,7 +71,7 @@ async function dbBackupTo(target) {
     await db.exec(`VACUUM INTO '${safe}'`);
     return target;
   }
-  const tables = ['settings', 'users', 'products', 'product_photos', 'sales', 'stock_movements', 'low_stock_alerts'];
+  const tables = ['settings', 'users', 'products', 'product_photos', 'sales', 'stock_movements'];
   const dump = {};
   for (const table of tables) dump[table] = await db.all(`SELECT * FROM ${table}`);
   await fsp.writeFile(target, JSON.stringify({ format: 'stockroom-json', exportedAt: db.nowIso(), tables: dump }, null, 1));
@@ -169,7 +169,7 @@ async function automaticBackupStatus() {
 
 /** Full JSON snapshot for portable exports. */
 async function exportSnapshot({ includeImages = false } = {}) {
-  const tables = ['products', 'product_photos', 'sales', 'stock_movements', 'low_stock_alerts'];
+  const tables = ['products', 'product_photos', 'sales', 'stock_movements'];
   const data = { app: 'StockRoom', version: 1, exportedAt: new Date().toISOString() };
   for (const table of tables) data[table] = await db.all(`SELECT * FROM ${table}`);
   data.settings = {};
@@ -194,11 +194,11 @@ async function importSnapshot(snapshot, { mode = 'replace' } = {}) {
   const counts = {};
   await db.transaction(async () => {
     if (mode === 'replace') {
-      for (const t of ['sales', 'stock_movements', 'low_stock_alerts', 'product_photos', 'products']) {
+      for (const t of ['sales', 'stock_movements', 'product_photos', 'products']) {
         await db.run(`DELETE FROM ${t}`);
       }
     }
-    for (const table of ['products', 'product_photos', 'sales', 'stock_movements', 'low_stock_alerts']) {
+    for (const table of ['products', 'product_photos', 'sales', 'stock_movements']) {
       const rows = snapshot[table] || [];
       counts[table] = 0;
       for (const row of rows) {

@@ -265,10 +265,10 @@ export async function reportsView({ outlet, query }) {
             run: () => downloadFromApi(`/reports/stock-history.csv?${new URLSearchParams({ from: viewState.from, to: viewState.to })}`, 'stock-history.csv'),
           }),
           exportButton({
-            label: 'Alert log',
-            hint: 'SMS / WhatsApp delivery attempts',
+            label: 'Low stock',
+            hint: 'Products below their minimum right now',
             icon: 'bell',
-            run: () => downloadFromApi('/reports/alerts.csv', 'alerts.csv'),
+            run: () => downloadFromApi('/reports/low-stock.csv', 'low-stock.csv'),
           }),
         ),
         h(
@@ -278,7 +278,7 @@ export async function reportsView({ outlet, query }) {
             'div',
             { class: 'notice notice--info', style: { flex: '1' } },
             svgIcon('info', 16),
-            h('div', null, 'Full database backups (SQLite snapshots) are created nightly and can be downloaded from ', h('a', { href: '#/settings' }, 'Settings → Backups'), '.'),
+            h('div', null, 'Full database backups are created nightly and can be downloaded from ', h('a', { href: '#/settings' }, 'Settings → Backups'), '.'),
           ),
         ),
       ),

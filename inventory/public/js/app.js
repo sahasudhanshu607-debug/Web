@@ -103,6 +103,7 @@ async function refreshShellData() {
       settings,
       currency: settings.shop?.currency || 'INR',
       shopName: settings.shop?.name || 'StockRoom',
+      shopTimezone: settings.shop?.timezone || 'Asia/Kolkata',
       lowStockCount: dash.stats.lowStock,
       summary: dash.stats,
     });
