@@ -120,3 +120,12 @@ run: those formats target other environments and do not apply here.
 ## License
 
 MIT for the code in this repository.
+
+## Projects in this repository
+
+| Project | Path | URL |
+| --- | --- | --- |
+| **Kiln** — dark, technical landing page for an AI agent observability platform | `/` | `/index.html` |
+| **Find Animals** — illustrated field guide: click any photo for full details, in 10 languages | `find-animals/` | `/find-animals/index.html` |
+
+Each folder has its own README, test suite and dev server instructions.

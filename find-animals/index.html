@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find Animals — every animal, in every language</title>
+<meta name="description" content="Click any animal photograph to read its name, scientific name, habitat, diet, size, lifespan, range and conservation status — in ten languages.">
+<link rel="canonical" href="https://findanimals.example/">
+<meta name="theme-color" content="#14110d">
+<meta name="color-scheme" content="light">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Find Animals">
+<meta property="og:title" content="Find Animals — every animal, in every language">
+<meta property="og:description" content="Ten species, ten languages. Click a photograph for names, habitat, diet, size, lifespan and range.">
+<meta property="og:image" content="assets/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Find Animals">
+<meta name="twitter:description" content="Click any animal photograph for its full identity — in ten languages.">
+
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="site.webmanifest">
+<link rel="preload" href="assets/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/inter-tight.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/styles.css">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "Find Animals",
+  "applicationCategory": "EducationalApplication",
+  "description": "An illustrated field guide: click an animal photograph to read its names, habitat, diet, size, lifespan and conservation status in ten languages.",
+  "inLanguage": ["en","hi","es","fr","de","ja","zh","ar","ru","bn"],
+  "isFamilyFriendly": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+</head>
+<body>
+<a class="skip-link" href="#collection">Skip to the animals</a>
+
+<!-- ============================ HEADER ============================ -->
+<header class="site-head" id="site-head">
+  <div class="shell site-head__inner">
+    <a class="brand" href="#top" aria-label="Find Animals — home">
+      <span class="brand__mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <circle cx="16" cy="16" r="15" stroke="currentColor" stroke-width="1.3" opacity=".45"/>
+          <path d="M16 4.6c2.4 0 4.3 1.9 4.3 4.2 0 1.6-.9 2.6-1.7 3.5M16 27.4c-2.4 0-4.3-1.9-4.3-4.2 0-1.6.9-2.6 1.7-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="16" cy="16" r="3.4" fill="currentColor"/>
+          <path d="M10.6 9.4 8 6.8M21.4 9.4 24 6.8M10.6 22.6 8 25.2M21.4 22.6 24 25.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".55"/>
+        </svg>
+      </span>
+      <span class="brand__text">
+        <span class="brand__name">Find&nbsp;Animals</span>
+        <span class="brand__sub" data-i18n="tagline">Every animal, in every language</span>
+      </span>
+    </a>
+
+    <div class="head-tools">
+      <button class="lang-btn" type="button" id="lang-btn" aria-expanded="false" aria-controls="lang-menu" aria-haspopup="true">
+        <svg class="lang-btn__globe" viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="10" cy="10" r="7.4" fill="none" stroke="currentColor" stroke-width="1.3"/>
+          <ellipse cx="10" cy="10" rx="3.2" ry="7.4" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <path d="M2.9 7.6h14.2M2.9 12.4h14.2" stroke="currentColor" stroke-width="1.2"/>
+        </svg>
+        <span class="lang-btn__label" id="lang-current">English</span>
+        <svg class="lang-btn__chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+
+      <div class="lang-menu" id="lang-menu" hidden>
+        <p class="lang-menu__h" data-i18n="chooseLanguage">Choose your language</p>
+        <ul class="lang-list" id="lang-list"></ul>
+        <p class="lang-menu__note" data-i18n="languageNote">Animal names and facts switch language too.</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <span id="top"></span>
+
+  <!-- ============================== HERO ============================ -->
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero__wash" aria-hidden="true"></div>
+    <div class="shell hero__inner">
+      <div class="hero__copy">
+        <p class="kicker" data-i18n="tagline">Every animal, in every language</p>
+        <h1 class="hero__title" id="hero-title">
+          <span data-i18n="heroTitleLead">Click any photograph</span>
+          <em data-i18n="heroTitleAccent">meet the animal</em>
+        </h1>
+        <p class="hero__lede" data-i18n="heroLede">
+          Ten species, photographed and written up in full. Tap a card to read its name and
+          scientific name, where it lives, what it eats, how big it grows, how long it lives —
+          and what its future looks like.
+        </p>
+
+        <form class="searchbar" id="search-form" role="search" novalidate>
+          <label class="visually-hidden" for="search" data-i18n="searchLabel">Search animals by name, species or habitat</label>
+          <svg class="searchbar__ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m13.2 13.2 3.6 3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="search" class="searchbar__input" type="search" autocomplete="off" spellcheck="false" placeholder="Search an animal — lion, tiger, panda…" data-i18n-placeholder="searchPlaceholder">
+          <button class="searchbar__submit" type="submit" aria-label="Search" data-i18n-aria="searchLabel">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h13M11.5 5 16.5 10l-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="searchbar__clear" type="button" id="search-clear" aria-label="Clear search" data-i18n-aria="clear" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+          <kbd class="searchbar__kbd" aria-hidden="true">/</kbd>
+        </form>
+
+        <ul class="hero__meta">
+          <li><strong>10</strong> <span data-i18n="animalsLabel">animals</span></li>
+          <li><strong>10</strong> <span data-i18n="languagesLabel">languages</span></li>
+          <li><span data-i18n="metaNote">Real field-guide data, no sign-up</span></li>
+        </ul>
+      </div>
+
+      <div class="hero__strip" aria-hidden="true">
+        <figure class="strip__item strip__item--1"><img src="assets/img/animals/tiger-card.webp" alt="" width="620" height="827" loading="eager" decoding="async"></figure>
+        <figure class="strip__item strip__item--2"><img src="assets/img/animals/lion-card.webp" alt="" width="620" height="827" loading="eager" decoding="async"></figure>
+        <figure class="strip__item strip__item--3"><img src="assets/img/animals/panda-card.webp" alt="" width="620" height="827" loading="eager" decoding="async"></figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ COLLECTION ======================= -->
+  <section class="section" id="collection" aria-labelledby="collection-title">
+    <div class="shell">
+      <div class="collection__bar">
+        <div class="collection__lead">
+          <h2 class="section__title" id="collection-title" data-i18n="allAnimals">The whole collection</h2>
+          <p class="collection__count" id="result-count" aria-live="polite">10 species</p>
+        </div>
+
+        <div class="collection__tools">
+          <div class="chips" id="chips" role="group" aria-label="Filter by class" data-i18n-aria="filters"></div>
+          <label class="sort">
+            <span class="visually-hidden" data-i18n="sortLabel">Sort animals</span>
+            <select id="sort" class="sort__select">
+              <option value="curated" data-i18n="sortCurated">Curated order</option>
+              <option value="az" data-i18n="sortName">Name A–Z</option>
+              <option value="class" data-i18n="sortClass">Class</option>
+            </select>
+            <svg class="sort__chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </label>
+        </div>
+      </div>
+
+      <ul class="grid" id="grid"></ul>
+
+      <div class="empty" id="empty" hidden>
+        <svg viewBox="0 0 48 48" aria-hidden="true" class="empty__ico">
+          <circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 4"/>
+          <circle cx="24" cy="18.5" r="2.1" fill="currentColor"/>
+          <circle cx="17.6" cy="21.5" r="1.7" fill="currentColor" opacity=".7"/>
+          <circle cx="30.4" cy="21.5" r="1.7" fill="currentColor" opacity=".7"/>
+          <path d="M24 22.8c3.4 0 6 2.4 6 5.2s-2.6 4.6-6 4.6-6-1.8-6-4.6 2.6-5.2 6-5.2Z" fill="currentColor"/>
+        </svg>
+        <p class="empty__title" id="empty-title">No animal matches that search.</p>
+        <p class="empty__hint" data-i18n="noResultsHint">Try a common name, a scientific name, or a habitat such as “savanna”.</p>
+        <button class="btn btn--quiet" type="button" id="empty-clear" data-i18n="clear">Clear search</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================= FOOTER ========================== -->
+  <footer class="footer">
+    <div class="shell footer__inner">
+      <div class="footer__brand">
+        <span class="brand__name">Find&nbsp;Animals</span>
+        <p data-i18n="footerNote">
+          Field guide to ten species, written in ten languages. Measurements are typical adult
+          values and vary by sex, subspecies and region.
+        </p>
+      </div>
+      <div class="footer__cols">
+        <div class="footer__col">
+          <h3 class="footer__h" data-i18n="footerExplore">Explore</h3>
+          <a href="#collection" data-i18n="allAnimals">The whole collection</a>
+          <a href="#top" data-i18n="backToTop">Back to top</a>
+        </div>
+        <div class="footer__col">
+          <h3 class="footer__h" data-i18n="language">Language</h3>
+          <a href="#" id="footer-lang" data-lang-open>Choose your language</a>
+        </div>
+        <div class="footer__col">
+          <h3 class="footer__h" data-i18n="sources">Sources</h3>
+          <a href="https://www.iucnredlist.org/" target="_blank" rel="noopener noreferrer">IUCN Red List</a>
+          <a href="https://www.worldwildlife.org/species" target="_blank" rel="noopener noreferrer">WWF species</a>
+        </div>
+      </div>
+    </div>
+    <div class="shell footer__base">
+      <p data-i18n="footerBuiltWith">Photography: original illustrations created for this guide.</p>
+      <p class="footer__note">Fraunces, Inter Tight and Geist are used under the SIL Open Font License.</p>
+    </div>
+  </footer>
+</main>
+
+<!-- ====================== ANIMAL DETAIL DIALOG ===================== -->
+<div class="dialog" id="dialog" hidden>
+  <div class="dialog__scrim" data-close></div>
+  <div class="dialog__panel" role="dialog" aria-modal="true" aria-labelledby="dlg-name" aria-describedby="dlg-intro" tabindex="-1">
+    <div class="dialog__media">
+      <img id="dlg-img" src="assets/img/animals/lion-full.webp" alt="" width="1100" height="1467" decoding="async">
+      <div class="dialog__media-top">
+        <span class="status" id="dlg-status"></span>
+      </div>
+      <div class="dialog__media-bottom">
+        <p class="dialog__sci" id="dlg-sci"></p>
+        <p class="dialog__aka" id="dlg-aka"></p>
+      </div>
+    </div>
+
+    <div class="dialog__body">
+      <div class="dialog__bar">
+        <span class="dialog__class" id="dlg-class"></span>
+        <div class="dialog__nav">
+          <button class="icon-btn" type="button" id="dlg-prev" data-i18n-aria="prev" aria-label="Previous animal">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5 7 10l5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="icon-btn" type="button" id="dlg-next" data-i18n-aria="next" aria-label="Next animal">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="icon-btn icon-btn--close" type="button" id="dlg-close" data-close data-i18n-aria="closePanel" aria-label="Close animal details">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="dialog__scroll" id="dlg-scroll">
+        <h2 class="dialog__name" id="dlg-name">Animal</h2>
+        <p class="dialog__intro" id="dlg-intro"></p>
+
+        <dl class="facts" id="dlg-facts"></dl>
+
+        <h3 class="dialog__h" data-i18n="facts">Field notes</h3>
+        <ul class="notes" id="dlg-notes"></ul>
+
+        <h3 class="dialog__h" data-i18n="conservationSection">Conservation</h3>
+        <div class="conserve" id="dlg-conserve"></div>
+        <p class="dialog__fine" data-i18n="conservationNote"></p>
+
+        <h3 class="dialog__h" data-i18n="seeAlso">Related species</h3>
+        <ul class="related" id="dlg-related"></ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="assets/js/i18n.js"></script>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js" defer></script>
+</body>
+</html>
