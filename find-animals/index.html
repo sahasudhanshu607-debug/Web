@@ -40,6 +40,17 @@
 </script>
 </head>
 <body>
+<script>
+/* GitHub Pages can only publish `main` in this repo, so the bare
+   github.io/Web/ URL serves this stub. Send visitors to the live previews
+   when a preview base is configured; otherwise stay put. */
+(function () {
+  var base = document.documentElement.getAttribute("data-preview-base");
+  if (!base) return;
+  var target = location.pathname.indexOf("/find-animals") !== -1 ? base : base;
+  if (target) location.replace(target);
+})();
+</script>
 <a class="skip-link" href="#collection">Skip to the animals</a>
 
 <!-- ============================ HEADER ============================ -->
