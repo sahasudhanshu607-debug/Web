@@ -54,6 +54,7 @@ function startServer() {
     });
     server.stderr.on('data', (chunk) => {
       stderr += chunk;
+      if (process.env.E2E_SERVER_LOG) process.stderr.write(`[server] ${chunk}`);
     });
     server.on('exit', (code) => {
       if (code && code !== 0) {

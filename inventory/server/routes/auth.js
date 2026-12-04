@@ -21,7 +21,7 @@ router.post('/register', async (req, res, next) => {
     const password = text(req.body.password, 'Password', { required: true, max: 200, min: 6, trim: false });
     const name = text(req.body.name, 'Your name', { max: 80 });
     const user = await auth.register({ username, password, name });
-    const session = auth.createSession(user.id, req.get('user-agent'));
+    const session = await auth.createSession(user.id, req.get('user-agent'));
     setSessionCookie(res, session);
     res.status(201).json({ user: auth.publicUser(user) });
   } catch (error) {
@@ -34,7 +34,7 @@ router.post('/login', async (req, res, next) => {
     const username = text(req.body.username, 'Username', { required: true, max: 40 }).toLowerCase();
     const password = text(req.body.password, 'Password', { required: true, max: 200, trim: false });
     const user = await auth.login({ username, password });
-    const session = auth.createSession(user.id, req.get('user-agent'));
+    const session = await auth.createSession(user.id, req.get('user-agent'));
     setSessionCookie(res, session);
     res.json({ user: auth.publicUser(user) });
   } catch (error) {
@@ -42,27 +42,35 @@ router.post('/login', async (req, res, next) => {
   }
 });
 
-router.post('/logout', (req, res) => {
-  auth.destroySession(auth.readToken(req));
-  res.clearCookie(config.SESSION_COOKIE, { path: '/' });
-  res.json({ ok: true });
+router.post('/logout', async (req, res, next) => {
+  try {
+    await auth.destroySession(auth.readToken(req));
+    res.clearCookie(config.SESSION_COOKIE, { path: '/' });
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.get('/me', (req, res) => {
-  const user = auth.sessionUser(auth.readToken(req));
-  res.json({ user: auth.publicUser(user), hasUsers: auth.countUsers() > 0 });
+router.get('/me', async (req, res, next) => {
+  try {
+    const user = await auth.sessionUser(auth.readToken(req));
+    res.json({ user: auth.publicUser(user), hasUsers: (await auth.countUsers()) > 0 });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.post('/password', auth.requireAuth, async (req, res, next) => {
   try {
     const current = text(req.body.currentPassword, 'Current password', { required: true, trim: false });
     const next_ = text(req.body.newPassword, 'New password', { required: true, min: 6, max: 200, trim: false });
-    const row = db.get('SELECT * FROM users WHERE id = ?', req.user.id);
+    const row = await db.get('SELECT * FROM users WHERE id = ?', req.user.id);
     const ok = await auth.verifyPassword(current, row.password_hash);
     if (!ok) return res.status(400).json({ error: 'Your current password is incorrect.' });
     const hash = await auth.hashPassword(next_);
-    db.run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', hash, db.nowIso(), req.user.id);
-    auth.destroyUserSessions(req.user.id, req.sessionToken);
+    await db.run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', hash, db.nowIso(), req.user.id);
+    await auth.destroyUserSessions(req.user.id, req.sessionToken);
     res.json({ ok: true });
   } catch (error) {
     next(error);

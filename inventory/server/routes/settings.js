@@ -35,13 +35,15 @@ function publicIntegrations(saved) {
   return out;
 }
 
-router.get('/', (req, res) => {
-  const settings = db.getSettings();
+router.get('/', async (req, res) => {
+  const settings = await db.getSettings();
   const storageInfo = storage.storageStatus();
+  const currentChannel = await notify.activeChannel(settings);
+  const recipients = await notify.alertRecipients(settings);
   const channels = notify.CHANNELS.map((c) => ({
     ...c,
     configured: notify.isConfigured(c.id, settings.integrations || {}),
-    active: notify.activeChannel(settings) === c.id,
+    active: currentChannel === c.id,
   }));
   res.json({
     shop: settings['shop'],
@@ -52,9 +54,9 @@ router.get('/', (req, res) => {
     backup: settings['backup'],
     backupStatus: backup.automaticBackupStatus(),
     channels,
-    activeChannel: notify.activeChannel(settings),
-    recipients: notify.alertRecipients(settings),
-    storageUsage: reports.storageBreakdown(),
+    activeChannel: currentChannel,
+    recipients,
+    storageUsage: await reports.storageBreakdown(),
     defaults: db.SETTING_DEFAULTS,
     user: auth.publicUser(req.user),
     environment: {
@@ -68,8 +70,8 @@ router.get('/', (req, res) => {
   });
 });
 
-router.patch('/shop', (req, res) => {
-  const current = db.getSetting('shop') || {};
+router.patch('/shop', async (req, res) => {
+  const current = await db.getSetting('shop') || {};
   const next = {
     ...current,
     name: text(req.body.name ?? current.name, 'Shop name', { max: 80, required: true }),
@@ -83,12 +85,12 @@ router.patch('/shop', (req, res) => {
       max: 100000,
     }),
   };
-  db.setSetting('shop', next);
+  await db.setSetting('shop', next);
   res.json({ shop: next });
 });
 
-router.patch('/alerts', (req, res) => {
-  const current = db.getSetting('alerts') || {};
+router.patch('/alerts', async (req, res) => {
+  const current = await db.getSetting('alerts') || {};
   const channels = notify.CHANNELS.map((c) => c.id);
   const recipients = Array.isArray(req.body.recipients)
     ? req.body.recipients
@@ -107,11 +109,11 @@ router.patch('/alerts', (req, res) => {
     recipients: recipients.length ? recipients.map((r) => String(r).trim()) : [String(current.phone || '8900381647')],
     notifyOwnerWhatsApp: bool(req.body.notifyOwnerWhatsApp, current.notifyOwnerWhatsApp || false),
   };
-  db.setSetting('alerts', next);
-  res.json({ alerts: next, activeChannel: notify.activeChannel(db.getSettings()) });
+  await db.setSetting('alerts', next);
+  res.json({ alerts: next, activeChannel: await notify.activeChannel(await db.getSettings()) });
 });
 
-router.patch('/integrations', (req, res) => {
+router.patch('/integrations', async (req, res) => {
   const allowed = [
     'MSG91_AUTH_KEY',
     'MSG91_SENDER_ID',
@@ -125,7 +127,7 @@ router.patch('/integrations', (req, res) => {
     'SUPABASE_URL',
     'SUPABASE_BUCKET',
   ];
-  const saved = { ...(db.getSetting('integrations') || {}) };
+  const saved = { ...(await db.getSetting('integrations') || {}) };
   for (const key of allowed) {
     if (req.body[key] === undefined) continue;
     const value = String(req.body[key]).trim();
@@ -138,13 +140,13 @@ router.patch('/integrations', (req, res) => {
     saved.SUPABASE_SERVICE_ROLE_KEY = String(secret).trim().slice(0, 800) || undefined;
     if (!saved.SUPABASE_SERVICE_ROLE_KEY) delete saved.SUPABASE_SERVICE_ROLE_KEY;
   }
-  db.setSetting('integrations', saved);
-  res.json({ integrations: publicIntegrations(saved), activeChannel: notify.activeChannel(db.getSettings()) });
+  await db.setSetting('integrations', saved);
+  res.json({ integrations: publicIntegrations(saved), activeChannel: notify.activeChannel(await db.getSettings()) });
 });
 
 router.patch('/storage', async (req, res, next) => {
   try {
-    const current = db.getSetting('storage') || {};
+    const current = await db.getSetting('storage') || {};
     const driver = oneOf(req.body.driver ?? current.driver, 'Storage driver', ['local', 'supabase']);
     let supabaseKey = current.supabaseKey || '';
     if (req.body.supabaseKey !== undefined && !String(req.body.supabaseKey).includes('••••')) {
@@ -159,7 +161,7 @@ router.patch('/storage', async (req, res, next) => {
     if (next.supabaseUrl && !/^https?:\/\/.+/.test(next.supabaseUrl)) {
       throw new HttpError(400, 'Supabase URL must start with https://');
     }
-    db.setSetting('storage', next);
+    await db.setSetting('storage', next);
     const status = storage.storageStatus();
     let test = null;
     if (driver === 'supabase' && next.supabaseUrl && next.supabaseKey) {
@@ -173,7 +175,7 @@ router.patch('/storage', async (req, res, next) => {
 
 router.post('/storage/test', async (req, res, next) => {
   try {
-    const current = db.getSetting('storage') || {};
+    const current = await db.getSetting('storage') || {};
     const cfg = {
       driver: 'supabase',
       supabaseUrl: req.body?.supabaseUrl || current.supabaseUrl || config.ENV.SUPABASE_URL,
@@ -189,13 +191,13 @@ router.post('/storage/test', async (req, res, next) => {
   }
 });
 
-router.patch('/backup', (req, res) => {
-  const current = db.getSetting('backup') || {};
+router.patch('/backup', async (req, res) => {
+  const current = await db.getSetting('backup') || {};
   const next = {
     autoDaily: req.body.autoDaily === undefined ? current.autoDaily !== false : bool(req.body.autoDaily, true),
     includeImages: req.body.includeImages === undefined ? Boolean(current.includeImages) : bool(req.body.includeImages),
   };
-  db.setSetting('backup', next);
+  await db.setSetting('backup', next);
   res.json({ backup: next, backupStatus: backup.automaticBackupStatus() });
 });
 
@@ -203,12 +205,12 @@ router.post('/password', async (req, res, next) => {
   try {
     const current = text(req.body.currentPassword, 'Current password', { required: true, trim: false });
     const nextPassword = text(req.body.newPassword, 'New password', { required: true, min: 6, trim: false, max: 200 });
-    const row = db.get('SELECT * FROM users WHERE id = ?', req.user.id);
+    const row = await db.get('SELECT * FROM users WHERE id = ?', req.user.id);
     if (!(await auth.verifyPassword(current, row.password_hash))) {
       throw new HttpError(400, 'Your current password is incorrect.');
     }
-    db.run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', await auth.hashPassword(nextPassword), db.nowIso(), req.user.id);
-    auth.destroyUserSessions(req.user.id, req.sessionToken);
+    await db.run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', await auth.hashPassword(nextPassword), db.nowIso(), req.user.id);
+    await auth.destroyUserSessions(req.user.id, req.sessionToken);
     res.json({ ok: true });
   } catch (error) {
     next(error);

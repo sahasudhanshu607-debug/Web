@@ -5,15 +5,15 @@ const reports = require('../services/reports');
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  res.json(reports.report(req.query));
+router.get('/', async (req, res) => {
+  res.json(await reports.report(req.query));
 });
 
 /** Wraps a CSV builder into a download response; errors go to the handler. */
 function csvRoute(builder) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     try {
-      const result = builder(req.query);
+      const result = await builder(req.query);
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
       res.setHeader('X-Exported-Rows', String(result.rows));

@@ -81,8 +81,8 @@ function lowStockMessage({ productName, producer, stock, threshold, shopName }) 
 
 /* --------------------------- provider settings --------------------------- */
 
-function integrationSettings() {
-  const saved = db.getSetting('integrations') || {};
+async function integrationSettings() {
+  const saved = await db.getSetting('integrations') || {};
   return { ...config.ENV, ...saved };
 }
 
@@ -114,7 +114,8 @@ function isConfigured(channel, settings = integrationSettings()) {
   }
 }
 
-function activeChannel(settings = db.getSettings()) {
+async function activeChannel(settings = null) {
+  settings = settings || (await db.getSettings());
   const alerts = settings['alerts'] || {};
   const requested = alerts.channel || 'msg91';
   const integrations = settings.integrations || {};
@@ -126,7 +127,8 @@ function activeChannel(settings = db.getSettings()) {
   return 'test';
 }
 
-function alertRecipients(settings = db.getSettings()) {
+async function alertRecipients(settings = null) {
+  settings = settings || (await db.getSettings());
   const alerts = settings['alerts'] || {};
   const list = Array.isArray(alerts.recipients) ? alerts.recipients : [];
   const fallback = alerts.phone || (settings['shop'] || {}).phone || '8900381647';
@@ -327,7 +329,7 @@ async function deliver({ channel, to, text, mediaUrl, settings }) {
 
 /* ------------------------------ alert records ---------------------------- */
 
-function recordAlert({
+async function recordAlert({
   product,
   photoKey,
   photoUrl,
@@ -341,7 +343,7 @@ function recordAlert({
 }) {
   const now = new Date().toISOString();
   const status = result.ok ? (result.simulated ? 'simulated' : 'sent') : 'failed';
-  const info = db.run(
+  const info = await db.run(
     `INSERT INTO low_stock_alerts
       (product_id, product_name, producer, photo_key, photo_url, remaining_stock, threshold,
        channel, phone, status, provider, provider_message_id, error, message, is_test, created_at)
@@ -372,16 +374,16 @@ function recordAlert({
  * only cleared when stock is replenished to/above the threshold.
  */
 async function evaluateProduct(productId, { req, reason = 'stock change' } = {}) {
-  const settings = db.getSettings();
+  const settings = await db.getSettings();
   if (settings['alerts']?.enabled === false) return { skipped: 'alerts_disabled' };
 
-  const product = db.get('SELECT * FROM products WHERE id = ?', productId);
+  const product = await db.get('SELECT * FROM products WHERE id = ?', productId);
   if (!product) return { skipped: 'product_missing' };
 
   if (product.stock >= product.min_stock) {
     if (product.alert_active) {
-      db.run('UPDATE products SET alert_active = 0, updated_at = ? WHERE id = ?', db.nowIso(), productId);
-      db.run(
+      await db.run('UPDATE products SET alert_active = 0, updated_at = ? WHERE id = ?', db.nowIso(), productId);
+      await db.run(
         `UPDATE low_stock_alerts SET resolved_at = ?
           WHERE product_id = ? AND resolved_at IS NULL AND is_test = 0`,
         db.nowIso(),
@@ -397,10 +399,10 @@ async function evaluateProduct(productId, { req, reason = 'stock change' } = {})
 }
 
 async function sendAlert(product, { req, reason = '', isTest = false, channelOverride = null } = {}) {
-  const settings = db.getSettings();
-  const channel = channelOverride || activeChannel(settings);
-  const recipients = alertRecipients(settings);
-  const photo = db.get(
+  const settings = await db.getSettings();
+  const channel = channelOverride || (await activeChannel(settings));
+  const recipients = await alertRecipients(settings);
+  const photo = await db.get(
     'SELECT storage_key, url FROM product_photos WHERE product_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1',
     product.id,
   );
@@ -417,7 +419,7 @@ async function sendAlert(product, { req, reason = '', isTest = false, channelOve
   const results = [];
   for (const to of recipients) {
     const result = await deliver({ channel, to, text, mediaUrl: photoUrl, settings: settings.integrations });
-    const recorded = recordAlert({
+    const recorded = await recordAlert({
       product,
       photoKey,
       photoUrl,
@@ -435,7 +437,7 @@ async function sendAlert(product, { req, reason = '', isTest = false, channelOve
 
   const anySent = results.some((r) => r.status === 'sent');
   if (anySent && !isTest) {
-    db.run('UPDATE products SET alert_active = 1, updated_at = ? WHERE id = ?', db.nowIso(), product.id);
+    await db.run('UPDATE products SET alert_active = 1, updated_at = ? WHERE id = ?', db.nowIso(), product.id);
   }
 
   return { attempts: results, channel, recipients, sent: anySent, text, photoUrl };
@@ -454,9 +456,9 @@ function logSend({ product, channel, to, result }) {
  * always stored with is_test = 1.
  */
 async function sendTest({ to, channel, req }) {
-  const settings = db.getSettings();
-  const useChannel = channel || activeChannel(settings);
-  const recipient = to || alertRecipients(settings)[0];
+  const settings = await db.getSettings();
+  const useChannel = channel || (await activeChannel(settings));
+  const recipient = to || (await alertRecipients(settings))[0];
   const text = lowStockMessage({
     productName: 'Sample Product (test message)',
     producer: 'StockRoom test',
@@ -465,7 +467,7 @@ async function sendTest({ to, channel, req }) {
     shopName: settings['shop']?.name || 'StockRoom',
   });
   const result = await deliver({ channel: useChannel, to: recipient, text, mediaUrl: null, settings: settings.integrations });
-  const record = recordAlert({
+  const record = await recordAlert({
     product: null,
     channel: useChannel,
     to: recipient,
@@ -488,7 +490,7 @@ async function sendTest({ to, channel, req }) {
 
 /** Full "send this alert again" action for a product currently low on stock. */
 async function resend(productId, { req, channel }) {
-  const product = db.get('SELECT * FROM products WHERE id = ?', productId);
+  const product = await db.get('SELECT * FROM products WHERE id = ?', productId);
   if (!product) return null;
   return sendAlert(product, { req, reason: 'manual resend', isTest: true, channelOverride: channel });
 }

@@ -29,11 +29,11 @@ async function verifyPassword(password, stored) {
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 
-function createSession(userId, userAgent = '') {
+async function createSession(userId, userAgent = '') {
   const token = crypto.randomBytes(32).toString('base64url');
   const now = new Date();
   const expires = new Date(now.getTime() + config.SESSION_DAYS * 24 * 60 * 60 * 1000);
-  db.run(
+  await db.run(
     'INSERT INTO sessions (token_hash, user_id, created_at, expires_at, user_agent) VALUES (?, ?, ?, ?, ?)',
     hashToken(token),
     userId,
@@ -44,9 +44,9 @@ function createSession(userId, userAgent = '') {
   return { token, expires };
 }
 
-function sessionUser(token) {
+async function sessionUser(token) {
   if (!token) return null;
-  const row = db.get(
+  const row = await db.get(
     `SELECT s.token_hash, s.expires_at, u.id, u.username, u.name
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ?`,
@@ -54,27 +54,28 @@ function sessionUser(token) {
   );
   if (!row) return null;
   if (new Date(row.expires_at).getTime() < Date.now()) {
-    db.run('DELETE FROM sessions WHERE token_hash = ?', row.token_hash);
+    await db.run('DELETE FROM sessions WHERE token_hash = ?', row.token_hash);
     return null;
   }
   return { id: row.id, username: row.username, name: row.name };
 }
 
-function destroySession(token) {
+async function destroySession(token) {
   if (!token) return;
-  db.run('DELETE FROM sessions WHERE token_hash = ?', hashToken(token));
+  await db.run('DELETE FROM sessions WHERE token_hash = ?', hashToken(token));
 }
 
-function destroyUserSessions(userId, exceptToken = null) {
+async function destroyUserSessions(userId, exceptToken = null) {
   if (exceptToken) {
-    db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', userId, hashToken(exceptToken));
+    await db.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', userId, hashToken(exceptToken));
   } else {
-    db.run('DELETE FROM sessions WHERE user_id = ?', userId);
+    await db.run('DELETE FROM sessions WHERE user_id = ?', userId);
   }
 }
 
-function countUsers() {
-  return db.get('SELECT COUNT(*) AS n FROM users').n;
+async function countUsers() {
+  const row = await db.get('SELECT COUNT(*) AS n FROM users');
+  return Number(row.n);
 }
 
 const cookieOptions = (expires) => ({
@@ -95,15 +96,19 @@ function readToken(req) {
 }
 
 /** Express middleware: requires a signed-in user, attaches req.user. */
-function requireAuth(req, res, next) {
-  const token = readToken(req);
-  const user = sessionUser(token);
-  if (!user) {
-    return res.status(401).json({ error: 'Please sign in to continue.', code: 'unauthorized' });
+async function requireAuth(req, res, next) {
+  try {
+    const token = readToken(req);
+    const user = await sessionUser(token);
+    if (!user) {
+      return res.status(401).json({ error: 'Please sign in to continue.', code: 'unauthorized' });
+    }
+    req.user = user;
+    req.sessionToken = token;
+    next();
+  } catch (error) {
+    next(error);
   }
-  req.user = user;
-  req.sessionToken = token;
-  next();
 }
 
 function publicUser(user) {
@@ -112,11 +117,11 @@ function publicUser(user) {
 }
 
 async function register({ username, password, name }) {
-  const existing = db.get('SELECT id FROM users WHERE username = ?', username);
+  const existing = await db.get('SELECT id FROM users WHERE username = ?', username);
   if (existing) throw new HttpError(409, 'That username is already taken.', { code: 'conflict' });
   const passwordHash = await hashPassword(password);
   const now = db.nowIso();
-  const result = db.run(
+  const result = await db.run(
     'INSERT INTO users (username, name, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
     username,
     name || username,
@@ -128,7 +133,7 @@ async function register({ username, password, name }) {
 }
 
 async function login({ username, password }) {
-  const row = db.get('SELECT * FROM users WHERE username = ?', username);
+  const row = await db.get('SELECT * FROM users WHERE username = ?', username);
   const ok = row ? await verifyPassword(password, row.password_hash) : false;
   if (!ok) throw new HttpError(401, 'Incorrect username or password.', { code: 'invalid_credentials' });
   return { id: row.id, username: row.username, name: row.name };

@@ -57,6 +57,18 @@ app.use(
 /* ---------------------------------- auth --------------------------------- */
 app.use('/api/auth', require('./routes/auth'));
 
+/* ------------------------------- database -------------------------------- */
+// On Postgres the schema is created on first use (cold lambda); SQLite already
+// has its tables from the driver's boot. Await it before any handler queries.
+app.use('/api', async (req, res, next) => {
+  try {
+    await db.driver.ready();
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+
 /* ------------------------------- protected ------------------------------- */
 const api = express.Router();
 api.use(auth.requireAuth);
@@ -72,7 +84,7 @@ api.get('/health', (req, res) => {
   res.json({
     ok: true,
     user: auth.publicUser(req.user),
-    database: 'sqlite',
+    database: db.driver.kind,
     storage: storage.storageStatus(),
     time: new Date().toISOString(),
   });
@@ -115,16 +127,28 @@ app.use((error, req, res, next) => {
 });
 
 /* ---------------------------------- boot --------------------------------- */
-async function boot() {
-  // First-run helper account.
-  if (auth.countUsers() === 0) {
-    const username = process.env.ADMIN_USERNAME || 'storeadmin';
-    const password = process.env.ADMIN_PASSWORD || 'shop12345';
+/** Creates the first account when the shop is empty. Safe to call repeatedly. */
+async function ensureFirstUser({ quiet = false } = {}) {
+  await db.driver.ready();
+  if ((await auth.countUsers()) > 0) return;
+  const username = process.env.ADMIN_USERNAME || 'storeadmin';
+  const password = process.env.ADMIN_PASSWORD || 'shop12345';
+  if (quiet) return;
+  try {
     await auth.register({ username, password, name: 'Store Admin' });
     console.log(`[boot] created first account — username "${username}", password "${password}" (change it in Settings)`);
+  } catch (error) {
+    // A concurrent lambda may have won the race; that is fine.
+    if (!/already taken/.test(error.message)) throw error;
   }
+}
 
-  if (config.IS_PROD && !fs.existsSync(path.join(config.DATA_DIR, '.mounted'))) {
+/* ---------------------------------- boot --------------------------------- */
+async function boot() {
+  await db.driver.ready();
+  await ensureFirstUser();
+
+  if (config.IS_PROD && !process.env.VERCEL && !fs.existsSync(path.join(config.DATA_DIR, '.mounted'))) {
     console.log(`[boot] data directory: ${config.DATA_DIR}`);
   }
 
@@ -158,4 +182,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, boot };
+module.exports = { app, boot, ensureFirstUser };

@@ -58,17 +58,17 @@ function round2(n) {
   return Math.round(Number(n || 0) * 100) / 100;
 }
 
-function photosFor(productId) {
-  return db.all(
+async function photosFor(productId) {
+  return await db.all(
     'SELECT * FROM product_photos WHERE product_id = ? ORDER BY sort_order ASC, id ASC',
     productId,
   );
 }
 
-function photosForMany(ids) {
+async function photosForMany(ids) {
   if (!ids.length) return new Map();
   const placeholders = ids.map(() => '?').join(',');
-  const rows = db.all(
+  const rows = await db.all(
     `SELECT * FROM product_photos WHERE product_id IN (${placeholders}) ORDER BY sort_order ASC, id ASC`,
     ...ids,
   );
@@ -80,25 +80,25 @@ function photosForMany(ids) {
   return map;
 }
 
-function getProduct(id) {
-  const row = db.get('SELECT * FROM products WHERE id = ?', id);
+async function getProduct(id) {
+  const row = await db.get('SELECT * FROM products WHERE id = ?', id);
   if (!row) throw notFound('Product');
-  return serialize(row, photosFor(id), db.getSettings());
+  return serialize(row, await photosFor(id), await db.getSettings());
 }
 
-function listProducts(query = {}) {
-  const settings = db.getSettings();
+async function listProducts(query = {}) {
+  const settings = await db.getSettings();
   const where = [];
   const params = [];
 
   const q = String(query.q || '').trim();
   if (q) {
-    where.push('(p.name LIKE ? OR p.producer LIKE ? OR p.sku LIKE ?)');
+    where.push('(p.name ILIKE ? OR p.producer ILIKE ? OR p.sku ILIKE ?)');
     const like = `%${q}%`;
     params.push(like, like, like);
   }
   if (query.producer) {
-    where.push('p.producer LIKE ?');
+    where.push('p.producer ILIKE ?');
     params.push(`%${query.producer}%`);
   }
 
@@ -118,8 +118,8 @@ function listProducts(query = {}) {
     oldest: 'p.added_at ASC, p.id ASC',
     stock_desc: 'p.stock DESC, p.name ASC',
     stock_asc: 'p.stock ASC, p.name ASC',
-    name_asc: 'p.name COLLATE NOCASE ASC',
-    name_desc: 'p.name COLLATE NOCASE DESC',
+    name_asc: 'p.name ASC',
+    name_desc: 'p.name DESC',
     price_desc: 'p.selling_price DESC',
     price_asc: 'p.selling_price ASC',
     updated: 'p.updated_at DESC',
@@ -130,17 +130,18 @@ function listProducts(query = {}) {
   const offset = Math.max(Number(query.offset) || 0, 0);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-  const rows = db.all(
+  const rows = await db.all(
     `SELECT p.* FROM products p ${whereSql} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
     ...params,
     limit,
     offset,
   );
-  const total = db.get(`SELECT COUNT(*) AS n FROM products p ${whereSql}`, ...params).n;
-  const photoMap = photosForMany(rows.map((r) => r.id));
-  const producers = db
-    .all("SELECT DISTINCT producer FROM products WHERE producer != '' ORDER BY producer COLLATE NOCASE")
-    .map((r) => r.producer);
+  const totalRow = await db.get(`SELECT COUNT(*) AS n FROM products p ${whereSql}`, ...params);
+  const total = Number(totalRow.n);
+  const photoMap = await photosForMany(rows.map((r) => r.id));
+  const producers = (
+    await db.all("SELECT DISTINCT producer FROM products WHERE producer != '' ORDER BY producer")
+  ).map((r) => r.producer);
 
   return {
     items: rows.map((row) => serialize(row, photoMap.get(row.id) || [], settings)),
@@ -151,13 +152,13 @@ function listProducts(query = {}) {
   };
 }
 
-function suggestSku() {
-  const last = db.get("SELECT id FROM products WHERE id = (SELECT MAX(id) FROM products)");
+async function suggestSku() {
+  const last = await db.get("SELECT id FROM products WHERE id = (SELECT MAX(id) FROM products)");
   return `SKU-${String((last?.id || 0) + 1).padStart(4, '0')}`;
 }
 
-function normaliseProductInput(body, existing = null) {
-  const settings = db.getSettings();
+async function normaliseProductInput(body, existing = null) {
+  const settings = await db.getSettings();
   const defaultMin = settings['shop']?.default_min_stock ?? 12;
   return {
     name: text(body.name ?? existing?.name, 'Product name', { required: true, max: 160 }),
@@ -175,13 +176,13 @@ function normaliseProductInput(body, existing = null) {
 }
 
 async function createProduct(body, photos = []) {
-  const input = normaliseProductInput(body);
+  const input = await normaliseProductInput(body);
   if (!input.name) throw bad('Product name is required');
 
   const now = db.nowIso();
   let productId;
-  db.transaction(() => {
-    const info = db.run(
+  await db.transaction(async () => {
+    const info = await db.run(
       `INSERT INTO products (sku, name, producer, description, purchase_price, selling_price, stock, min_stock, added_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       `TMP-${Date.now()}`,
@@ -196,14 +197,14 @@ async function createProduct(body, photos = []) {
       now,
     );
     productId = Number(info.lastInsertRowid);
-    db.run(
+    await db.run(
       'UPDATE products SET sku = ?, added_at = ? WHERE id = ?',
       `SKU-${String(productId).padStart(4, '0')}`,
       body.addedAt ? new Date(body.addedAt).toISOString() : now,
       productId,
     );
     if (input.stock > 0) {
-      db.run(
+      await db.run(
         `INSERT INTO stock_movements (product_id, product_name, type, prev_stock, added, sold, new_stock, note, moved_at, moved_date)
          VALUES (?, ?, 'opening', 0, ?, 0, ?, 'Opening stock', ?, ?)`,
         productId,
@@ -211,13 +212,13 @@ async function createProduct(body, photos = []) {
         input.stock,
         input.stock,
         now,
-        time.shopDate(new Date(now), db.getSetting('shop.timezone') || time.DEFAULT_TZ),
+        time.shopDate(new Date(now), await db.getSetting('shop.timezone') || time.DEFAULT_TZ),
       );
     }
   });
 
   if (photos.length) await attachPhotos(productId, photos);
-  const product = getProduct(productId);
+  const product = await getProduct(productId);
   // Adding a product already below threshold should alert immediately.
   await notify.evaluateProduct(productId, { reason: 'product created' }).catch((error) => {
     console.error('[alerts] evaluation failed', error.message);
@@ -226,14 +227,14 @@ async function createProduct(body, photos = []) {
 }
 
 async function attachPhotos(productId, files) {
-  const existing = db.get('SELECT COUNT(*) AS n FROM product_photos WHERE product_id = ?', productId).n;
+  const existing = Number((await db.get('SELECT COUNT(*) AS n FROM product_photos WHERE product_id = ?', productId)).n);
   const max = Math.max(0, 8 - existing);
   const use = files.slice(0, max);
   let order = existing;
   const saved = [];
   for (const file of use) {
     const stored = await storage.save(file.buffer, { originalName: file.originalname, mime: file.mimetype });
-    const info = db.run(
+    const info = await db.run(
       `INSERT INTO product_photos (product_id, storage_key, url, mime, size, original_name, sort_order, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       productId,
@@ -252,9 +253,9 @@ async function attachPhotos(productId, files) {
 }
 
 async function updateProduct(id, body, newPhotos = []) {
-  const row = db.get('SELECT * FROM products WHERE id = ?', id);
+  const row = await db.get('SELECT * FROM products WHERE id = ?', id);
   if (!row) throw notFound('Product');
-  const input = normaliseProductInput(body, row);
+  const input = await normaliseProductInput(body, row);
   const now = db.nowIso();
 
   const removeIds = (Array.isArray(body.removePhotoIds)
@@ -268,20 +269,20 @@ async function updateProduct(id, body, newPhotos = []) {
 
   if (removeIds.length) {
     const placeholders = removeIds.map(() => '?').join(',');
-    const owned = db.all(
+    const owned = await db.all(
       `SELECT id, storage_key FROM product_photos WHERE product_id = ? AND id IN (${placeholders})`,
       id,
       ...removeIds,
     );
     for (const photo of owned) {
-      db.run('DELETE FROM product_photos WHERE id = ?', photo.id);
+      await db.run('DELETE FROM product_photos WHERE id = ?', photo.id);
       // Keep files referenced by historical sales receipts; otherwise clean up.
-      const used = db.get('SELECT id FROM sales WHERE photo_key = ? LIMIT 1', photo.storage_key);
+      const used = await db.get('SELECT id FROM sales WHERE photo_key = ? LIMIT 1', photo.storage_key);
       if (!used) await storage.remove(photo.storage_key);
     }
   }
 
-  db.run(
+  await db.run(
     `UPDATE products SET name = ?, producer = ?, description = ?, purchase_price = ?, selling_price = ?,
        min_stock = ?, updated_at = ? WHERE id = ?`,
     input.name,
@@ -299,7 +300,7 @@ async function updateProduct(id, body, newPhotos = []) {
   // Stock is changed through stock operations, but allow an explicit correction here.
   if (body.stock !== undefined && body.stock !== '' && Number(body.stock) !== row.stock) {
     const target = integer(body.stock, 'Stock quantity', { min: 0, max: 1e7 });
-    applyStockChange(id, {
+    await applyStockChange(id, {
       target,
       type: 'adjustment',
       note: body.stockNote || 'Stock corrected while editing product',
@@ -311,15 +312,15 @@ async function updateProduct(id, body, newPhotos = []) {
   await notify.evaluateProduct(id, { reason: 'product updated' }).catch((error) => {
     console.error('[alerts] evaluation failed', error.message);
   });
-  return getProduct(id);
+  return await getProduct(id);
 }
 
 /**
  * Central stock mutation used by stock management. Always writes a movement
  * row inside the same transaction, then re-evaluates low-stock alerts.
  */
-function applyStockChange(productId, { target, add, type = 'adjustment', note = '', actor = '', movedAt = null }) {
-  const row = db.get('SELECT * FROM products WHERE id = ?', productId);
+async function applyStockChange(productId, { target, add, type = 'adjustment', note = '', actor = '', movedAt = null }) {
+  const row = await db.get('SELECT * FROM products WHERE id = ?', productId);
   if (!row) throw notFound('Product');
 
   const prev = row.stock;
@@ -329,11 +330,11 @@ function applyStockChange(productId, { target, add, type = 'adjustment', note = 
   const added = Math.max(next - prev, 0);
   const removed = Math.max(prev - next, 0);
   const at = movedAt || db.nowIso();
-  const tz = db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+  const tz = await db.getSetting('shop.timezone') || time.DEFAULT_TZ;
 
-  db.transaction(() => {
-    db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', next, db.nowIso(), productId);
-    db.run(
+  await db.transaction(async () => {
+    await db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', next, db.nowIso(), productId);
+    await db.run(
       `INSERT INTO stock_movements
         (product_id, product_name, type, prev_stock, added, sold, new_stock, note, moved_at, moved_date, created_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -356,20 +357,20 @@ function applyStockChange(productId, { target, add, type = 'adjustment', note = 
 
 async function addStock(productId, { quantity, note, actor }) {
   const qty = integer(quantity, 'Quantity to add', { min: 1, max: 1e6 });
-  const result = applyStockChange(productId, { add: qty, type: 'stock_in', note, actor });
+  const result = await applyStockChange(productId, { add: qty, type: 'stock_in', note, actor });
   await notify.evaluateProduct(productId, { reason: 'stock added' }).catch((e) => console.error(e.message));
-  return { ...getProduct(productId), change: result };
+  return { ...(await getProduct(productId)), change: result };
 }
 
 async function correctStock(productId, { target, note, actor }) {
   const next = integer(target, 'New stock quantity', { min: 0, max: 1e7 });
-  const result = applyStockChange(productId, { target: next, type: 'adjustment', note, actor });
+  const result = await applyStockChange(productId, { target: next, type: 'adjustment', note, actor });
   await notify.evaluateProduct(productId, { reason: 'stock adjusted' }).catch((e) => console.error(e.message));
-  return { ...getProduct(productId), change: result };
+  return { ...(await getProduct(productId)), change: result };
 }
 
 async function deleteProduct(productId, { confirmName, actor = '' }) {
-  const row = db.get('SELECT * FROM products WHERE id = ?', productId);
+  const row = await db.get('SELECT * FROM products WHERE id = ?', productId);
   if (!row) throw notFound('Product');
   const provided = String(confirmName || '').trim().toLowerCase();
   if (provided && provided !== row.name.trim().toLowerCase()) {
@@ -377,14 +378,14 @@ async function deleteProduct(productId, { confirmName, actor = '' }) {
   }
   if (!provided) throw bad('Type the product name to confirm removal.');
 
-  const salesCount = db.get('SELECT COUNT(*) AS n FROM sales WHERE product_id = ?', productId).n;
+  const salesCount = Number((await db.get('SELECT COUNT(*) AS n FROM sales WHERE product_id = ?', productId)).n);
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     // Photo files stay on disk so old sale receipts keep their pictures.
-    db.run('UPDATE sales SET product_id = NULL WHERE product_id = ?', productId);
-    db.run('UPDATE stock_movements SET product_id = NULL WHERE product_id = ?', productId);
-    db.run('UPDATE low_stock_alerts SET product_id = NULL WHERE product_id = ?', productId);
-    db.run('DELETE FROM products WHERE id = ?', productId);
+    await db.run('UPDATE sales SET product_id = NULL WHERE product_id = ?', productId);
+    await db.run('UPDATE stock_movements SET product_id = NULL WHERE product_id = ?', productId);
+    await db.run('UPDATE low_stock_alerts SET product_id = NULL WHERE product_id = ?', productId);
+    await db.run('DELETE FROM products WHERE id = ?', productId);
   });
 
   void actor;
@@ -393,17 +394,17 @@ async function deleteProduct(productId, { confirmName, actor = '' }) {
 
 async function setMinStock(productId, minStock) {
   const next = integer(minStock, 'Minimum stock alert', { min: 0, max: 1e6 });
-  const row = db.get('SELECT id FROM products WHERE id = ?', productId);
+  const row = await db.get('SELECT id FROM products WHERE id = ?', productId);
   if (!row) throw notFound('Product');
-  db.run('UPDATE products SET min_stock = ?, updated_at = ? WHERE id = ?', next, db.nowIso(), productId);
+  await db.run('UPDATE products SET min_stock = ?, updated_at = ? WHERE id = ?', next, db.nowIso(), productId);
   await notify.evaluateProduct(productId, { reason: 'threshold changed' }).catch(() => {});
-  return getProduct(productId);
+  return await getProduct(productId);
 }
 
-function stats() {
-  const tz = db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+async function stats() {
+  const tz = await db.getSetting('shop.timezone') || time.DEFAULT_TZ;
   const today = time.shopDate(new Date(), tz);
-  const totals = db.get(
+  const totals = await db.get(
     `SELECT COUNT(*) AS products,
             COALESCE(SUM(stock), 0) AS stock,
             COALESCE(SUM(stock * purchase_price), 0) AS stock_value,
@@ -412,13 +413,13 @@ function stats() {
             COALESCE(SUM(CASE WHEN stock <= 0 THEN 1 ELSE 0 END), 0) AS out
        FROM products`,
   );
-  const todays = db.get(
+  const todays = await db.get(
     `SELECT COUNT(*) AS sales, COALESCE(SUM(quantity), 0) AS qty, COALESCE(SUM(total), 0) AS revenue
        FROM sales WHERE sale_date = ? AND cancelled = 0`,
     today,
   );
-  const salesCount = db.get('SELECT COUNT(*) AS n FROM sales WHERE cancelled = 0').n;
-  const lastMovement = db.get('SELECT MAX(updated_at) AS at FROM products');
+  const salesCount = Number((await db.get('SELECT COUNT(*) AS n FROM sales WHERE cancelled = 0')).n);
+  const lastMovement = await db.get('SELECT MAX(updated_at) AS at FROM products');
   return {
     products: totals.products,
     stock: totals.stock,
@@ -432,8 +433,8 @@ function stats() {
     todayTransactions: todays.sales,
     totalSales: salesCount,
     lastUpdated: lastMovement?.at || null,
-    alertsSent: db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'sent'").n,
-    alertsFailed: db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'failed'").n,
+    alertsSent: Number((await db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'sent'")).n),
+    alertsFailed: Number((await db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'failed'")).n),
   };
 }
 

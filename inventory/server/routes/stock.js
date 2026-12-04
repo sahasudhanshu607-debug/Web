@@ -7,20 +7,24 @@ const { integer, bad } = require('../lib/validate');
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  res.json(stock.stockOverview(req.query));
+router.get('/', async (req, res) => {
+  res.json(await stock.stockOverview(req.query));
 });
 
-router.get('/recent', (req, res) => {
-  res.json({ items: stock.recent(req.query.limit) });
+router.get('/recent', async (req, res, next) => {
+  try {
+    res.json({ items: await stock.recent(req.query.limit) });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.get('/history', (req, res) => {
-  res.json(stock.list(req.query));
+router.get('/history', async (req, res) => {
+  res.json(await stock.list(req.query));
 });
 
-router.get('/history/summary', (req, res) => {
-  res.json(stock.summary(req.query));
+router.get('/history/summary', async (req, res) => {
+  res.json(await stock.summary(req.query));
 });
 
 /**

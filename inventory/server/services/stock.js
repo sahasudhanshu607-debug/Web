@@ -18,7 +18,7 @@ const TYPE_LABELS = {
   import: 'Imported',
 };
 
-function serialize(row) {
+function serialize(row, tz) {
   return {
     id: row.id,
     productId: row.product_id,
@@ -33,13 +33,13 @@ function serialize(row) {
     saleId: row.sale_id,
     movedAt: row.moved_at,
     movedDate: row.moved_date,
-    time: time.shopTime(row.moved_at, db.getSetting('shop.timezone') || time.DEFAULT_TZ),
+    time: time.shopTime(row.moved_at, tz || time.DEFAULT_TZ),
     createdBy: row.created_by,
     delta: row.new_stock - row.prev_stock,
   };
 }
 
-function list(query = {}) {
+async function list(query = {}) {
   const where = [];
   const params = [];
 
@@ -67,31 +67,35 @@ function list(query = {}) {
     params.push(query.type);
   }
   if (query.q) {
-    where.push('product_name LIKE ?');
+    where.push('product_name ILIKE ?');
     params.push(`%${String(query.q).trim()}%`);
   }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const limit = Math.min(Math.max(Number(query.limit) || 100, 1), 2000);
   const offset = Math.max(Number(query.offset) || 0, 0);
-  const rows = db.all(
+  const rows = await db.all(
     `SELECT * FROM stock_movements ${whereSql} ORDER BY moved_at DESC, id DESC LIMIT ? OFFSET ?`,
     ...params,
     limit,
     offset,
   );
-  const total = db.get(`SELECT COUNT(*) AS n FROM stock_movements ${whereSql}`, ...params).n;
-  return { items: rows.map(serialize), total, limit, offset };
+  const total = Number((await db.get(`SELECT COUNT(*) AS n FROM stock_movements ${whereSql}`, ...params)).n);
+  const tz = (await db.getSetting('shop.timezone')) || time.DEFAULT_TZ;
+  return { items: rows.map((row) => serialize(row, tz)), total, limit, offset };
 }
 
-function recent(limit = 6) {
-  return db
-    .all('SELECT * FROM stock_movements ORDER BY moved_at DESC, id DESC LIMIT ?', Math.min(Number(limit) || 6, 50))
-    .map(serialize);
+async function recent(limit = 6) {
+  const rows = await db.all(
+    'SELECT * FROM stock_movements ORDER BY moved_at DESC, id DESC LIMIT ?',
+    Math.min(Number(limit) || 6, 50),
+  );
+  const tz = (await db.getSetting('shop.timezone')) || time.DEFAULT_TZ;
+  return rows.map((row) => serialize(row, tz));
 }
 
-function summary(query = {}) {
-  const { items } = list({ ...query, limit: 2000 });
+async function summary(query = {}) {
+  const { items } = await list({ ...query, limit: 2000 });
   const added = items.reduce((sum, m) => sum + m.added, 0);
   const sold = items.reduce((sum, m) => sum + m.sold, 0);
   const net = items.reduce((sum, m) => sum + m.delta, 0);
@@ -112,15 +116,25 @@ function summary(query = {}) {
   };
 }
 
-function stockOverview(query = {}) {
-  const rows = db.all(`
-    SELECT p.*,
-      (SELECT MAX(moved_at) FROM stock_movements m WHERE m.product_id = p.id) AS last_moved_at,
-      (SELECT COALESCE(SUM(added),0) FROM stock_movements m WHERE m.product_id = p.id) AS total_added,
-      (SELECT COALESCE(SUM(sold),0) FROM stock_movements m WHERE m.product_id = p.id AND type LIKE 'sale%') AS total_sold
-    FROM products p
-    ORDER BY p.name COLLATE NOCASE
+async function stockOverview(query = {}) {
+  // Aggregated in one pass instead of per-row correlated subqueries, which is
+  // both faster on Postgres and identical on SQLite.
+  const rows = await db.all('SELECT * FROM products ORDER BY name');
+  const aggregates = await db.all(`
+    SELECT product_id,
+           MAX(moved_at) AS last_moved_at,
+           COALESCE(SUM(added), 0) AS total_added,
+           COALESCE(SUM(CASE WHEN type LIKE 'sale%' THEN sold ELSE 0 END), 0) AS total_sold
+      FROM stock_movements
+     GROUP BY product_id
   `);
+  const aggByProduct = new Map(aggregates.map((a) => [Number(a.product_id), a]));
+  for (const row of rows) {
+    const agg = aggByProduct.get(Number(row.id)) || {};
+    row.last_moved_at = agg.last_moved_at || null;
+    row.total_added = Number(agg.total_added || 0);
+    row.total_sold = Number(agg.total_sold || 0);
+  }
   const q = String(query.q || '').trim().toLowerCase();
   const filtered = q
     ? rows.filter((r) => r.name.toLowerCase().includes(q) || String(r.sku).toLowerCase().includes(q))
@@ -128,7 +142,7 @@ function stockOverview(query = {}) {
   const photoMap = new Map();
   if (filtered.length) {
     const placeholders = filtered.map(() => '?').join(',');
-    const photos = db.all(
+    const photos = await db.all(
       `SELECT product_id, storage_key FROM product_photos WHERE product_id IN (${placeholders})
         ORDER BY sort_order ASC, id ASC`,
       ...filtered.map((r) => r.id),

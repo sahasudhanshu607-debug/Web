@@ -9,7 +9,7 @@ const { round2 } = require('./products');
 
 const MAX_LIMIT = 1000;
 
-function serializeSale(row) {
+function serializeSale(row, tz) {
   return {
     id: row.id,
     productId: row.product_id,
@@ -28,18 +28,22 @@ function serializeSale(row) {
     cancelledAt: row.cancelled_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    time: time.shopTime(row.sold_at, db.getSetting('shop.timezone') || time.DEFAULT_TZ),
+    time: time.shopTime(row.sold_at, tz || time.DEFAULT_TZ),
   };
 }
 
-function hydrate(rows) {
-  return rows.map(serializeSale);
+/** Serialises sale rows; the shop time zone is read once per batch. */
+async function hydrate(rows) {
+  if (!rows.length) return [];
+  const tz = (await db.getSetting('shop.timezone')) || time.DEFAULT_TZ;
+  return rows.map((row) => serializeSale(row, tz));
 }
 
-function getSale(id) {
-  const row = db.get('SELECT * FROM sales WHERE id = ?', id);
+async function getSale(id) {
+  const row = await db.get('SELECT * FROM sales WHERE id = ?', id);
   if (!row) throw notFound('Sale');
-  return serializeSale(row);
+  const tz = (await db.getSetting('shop.timezone')) || time.DEFAULT_TZ;
+  return serializeSale(row, tz);
 }
 
 /* -------------------------------- create -------------------------------- */
@@ -47,7 +51,7 @@ function getSale(id) {
 async function createSale(body, { req, actor = '' } = {}) {
   const productId = integer(body.productId, 'Product', { min: 1 });
   const quantity = integer(body.quantity, 'Quantity', { min: 1, max: 1e6 });
-  const product = db.get('SELECT * FROM products WHERE id = ?', productId);
+  const product = await db.get('SELECT * FROM products WHERE id = ?', productId);
   if (!product) throw notFound('Product');
 
   const unitPrice =
@@ -55,7 +59,7 @@ async function createSale(body, { req, actor = '' } = {}) {
       ? product.selling_price
       : number(body.unitPrice, 'Selling price', { min: 0, max: 1e9 });
   const note = text(body.note, 'Note', { max: 500 });
-  const tz = db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+  const tz = await db.getSetting('shop.timezone') || time.DEFAULT_TZ;
 
   if (quantity > product.stock) {
     throw conflict(
@@ -70,21 +74,21 @@ async function createSale(body, { req, actor = '' } = {}) {
   if (Number.isNaN(soldAt.getTime())) throw bad('Sale date/time is invalid');
   const total = round2(quantity * unitPrice);
   const now = db.nowIso();
-  const photo = db.get(
+  const photo = await db.get(
     'SELECT storage_key FROM product_photos WHERE product_id = ? ORDER BY sort_order ASC, id ASC LIMIT 1',
     productId,
   );
   let saleId;
 
-  db.transaction(() => {
-    const fresh = db.get('SELECT stock FROM products WHERE id = ?', productId);
+  await db.transaction(async () => {
+    const fresh = await db.get('SELECT stock FROM products WHERE id = ?', productId);
     if (fresh.stock < quantity) {
       throw conflict(`Only ${fresh.stock} in stock right now. Refresh and try again.`, {
         available: fresh.stock,
         requested: quantity,
       });
     }
-    const info = db.run(
+    const info = await db.run(
       `INSERT INTO sales
         (product_id, product_name, producer, photo_key, quantity, unit_price, total, purchase_price,
          note, sold_at, sale_date, cancelled, created_at, updated_at)
@@ -106,8 +110,8 @@ async function createSale(body, { req, actor = '' } = {}) {
     saleId = Number(info.lastInsertRowid);
 
     const prev = fresh.stock;
-    db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', prev - quantity, now, productId);
-    db.run(
+    await db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', prev - quantity, now, productId);
+    await db.run(
       `INSERT INTO stock_movements
         (product_id, product_name, type, prev_stock, added, sold, new_stock, note, sale_id, moved_at, moved_date, created_by)
        VALUES (?, ?, 'sale', ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
@@ -124,29 +128,30 @@ async function createSale(body, { req, actor = '' } = {}) {
     );
   });
 
-  const sale = getSale(saleId);
+  const sale = await getSale(saleId);
   const alert = await notify
     .evaluateProduct(productId, { req, reason: 'sale' })
     .catch((error) => ({ skipped: 'error', error: error.message }));
-  return { sale, stock: db.get('SELECT stock FROM products WHERE id = ?', productId)?.stock ?? null, alert };
+  const after = await db.get('SELECT stock FROM products WHERE id = ?', productId);
+  return { sale, stock: after?.stock ?? null, alert };
 }
 
 /* --------------------------------- update -------------------------------- */
 
 async function updateSale(id, body, { req, actor = '' } = {}) {
-  const row = db.get('SELECT * FROM sales WHERE id = ?', id);
+  const row = await db.get('SELECT * FROM sales WHERE id = ?', id);
   if (!row) throw notFound('Sale');
   if (row.cancelled) throw conflict('This sale was cancelled. Restore it first to edit it.');
   if (!row.product_id) throw conflict('The product for this sale no longer exists, so it cannot be edited.');
 
-  const product = db.get('SELECT * FROM products WHERE id = ?', row.product_id);
+  const product = await db.get('SELECT * FROM products WHERE id = ?', row.product_id);
   if (!product) throw conflict('The product for this sale no longer exists.');
 
   const quantity = integer(body.quantity ?? row.quantity, 'Quantity', { min: 1, max: 1e6 });
   const unitPrice = number(body.unitPrice ?? row.unit_price, 'Selling price', { min: 0, max: 1e9 });
   const note = text(body.note ?? row.note, 'Note', { max: 500 });
   const delta = quantity - row.quantity; // >0 means more sold, stock must cover it
-  const tz = db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+  const tz = await db.getSetting('shop.timezone') || time.DEFAULT_TZ;
   const total = round2(quantity * unitPrice);
   const now = db.nowIso();
 
@@ -157,16 +162,16 @@ async function updateSale(id, body, { req, actor = '' } = {}) {
     );
   }
 
-  db.transaction(() => {
-    const fresh = db.get('SELECT stock FROM products WHERE id = ?', row.product_id);
+  await db.transaction(async () => {
+    const fresh = await db.get('SELECT stock FROM products WHERE id = ?', row.product_id);
     if (delta > 0 && fresh.stock < delta) {
       throw conflict(`Only ${fresh.stock} extra in stock. Refresh and try again.`);
     }
     if (delta !== 0) {
       const prev = fresh.stock;
       const next = prev - delta;
-      db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', next, now, row.product_id);
-      db.run(
+      await db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', next, now, row.product_id);
+      await db.run(
         `INSERT INTO stock_movements
           (product_id, product_name, type, prev_stock, added, sold, new_stock, note, sale_id, moved_at, moved_date, created_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -184,7 +189,7 @@ async function updateSale(id, body, { req, actor = '' } = {}) {
         actor,
       );
     }
-    db.run(
+    await db.run(
       'UPDATE sales SET quantity = ?, unit_price = ?, total = ?, note = ?, updated_at = ? WHERE id = ?',
       quantity,
       unitPrice,
@@ -195,7 +200,7 @@ async function updateSale(id, body, { req, actor = '' } = {}) {
     );
   });
 
-  const sale = getSale(id);
+  const sale = await getSale(id);
   const alert = await notify
     .evaluateProduct(row.product_id, { req, reason: 'sale edited' })
     .catch((error) => ({ skipped: 'error', error: error.message }));
@@ -205,20 +210,20 @@ async function updateSale(id, body, { req, actor = '' } = {}) {
 /* --------------------------------- cancel -------------------------------- */
 
 async function cancelSale(id, { req, actor = '', reason = '' } = {}) {
-  const row = db.get('SELECT * FROM sales WHERE id = ?', id);
+  const row = await db.get('SELECT * FROM sales WHERE id = ?', id);
   if (!row) throw notFound('Sale');
   if (row.cancelled) throw conflict('This sale is already cancelled.');
-  const tz = db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+  const tz = await db.getSetting('shop.timezone') || time.DEFAULT_TZ;
   const now = db.nowIso();
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     if (row.product_id) {
-      const product = db.get('SELECT * FROM products WHERE id = ?', row.product_id);
+      const product = await db.get('SELECT * FROM products WHERE id = ?', row.product_id);
       if (product) {
         const prev = product.stock;
         const next = prev + row.quantity;
-        db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', next, now, row.product_id);
-        db.run(
+        await db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', next, now, row.product_id);
+        await db.run(
           `INSERT INTO stock_movements
             (product_id, product_name, type, prev_stock, added, sold, new_stock, note, sale_id, moved_at, moved_date, created_by)
            VALUES (?, ?, 'sale_cancelled', ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
@@ -235,7 +240,7 @@ async function cancelSale(id, { req, actor = '', reason = '' } = {}) {
         );
       }
     }
-    db.run(
+    await db.run(
       'UPDATE sales SET cancelled = 1, cancelled_at = ?, updated_at = ? WHERE id = ?',
       now,
       now,
@@ -243,7 +248,7 @@ async function cancelSale(id, { req, actor = '', reason = '' } = {}) {
     );
   });
 
-  const sale = getSale(id);
+  const sale = await getSale(id);
   const alert = row.product_id
     ? await notify
         .evaluateProduct(row.product_id, { req, reason: 'sale cancelled' })
@@ -254,11 +259,11 @@ async function cancelSale(id, { req, actor = '', reason = '' } = {}) {
 
 /** Restore a previously cancelled sale (re-deducts stock if available). */
 async function restoreSale(id, { req, actor = '' } = {}) {
-  const row = db.get('SELECT * FROM sales WHERE id = ?', id);
+  const row = await db.get('SELECT * FROM sales WHERE id = ?', id);
   if (!row) throw notFound('Sale');
   if (!row.cancelled) throw conflict('This sale is not cancelled.');
   if (!row.product_id) throw conflict('The product for this sale no longer exists.');
-  const product = db.get('SELECT * FROM products WHERE id = ?', row.product_id);
+  const product = await db.get('SELECT * FROM products WHERE id = ?', row.product_id);
   if (!product) throw conflict('The product for this sale no longer exists.');
   if (product.stock < row.quantity) {
     throw conflict(`Only ${product.stock} in stock — not enough to restore this ${row.quantity}-piece sale.`, {
@@ -266,14 +271,14 @@ async function restoreSale(id, { req, actor = '' } = {}) {
       requested: row.quantity,
     });
   }
-  const tz = db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+  const tz = await db.getSetting('shop.timezone') || time.DEFAULT_TZ;
   const now = db.nowIso();
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     const prev = product.stock;
     const next = prev - row.quantity;
-    db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', next, now, row.product_id);
-    db.run(
+    await db.run('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?', next, now, row.product_id);
+    await db.run(
       `INSERT INTO stock_movements
         (product_id, product_name, type, prev_stock, added, sold, new_stock, note, sale_id, moved_at, moved_date, created_by)
        VALUES (?, ?, 'sale_restored', ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
@@ -288,10 +293,10 @@ async function restoreSale(id, { req, actor = '' } = {}) {
       time.shopDate(new Date(), tz),
       actor,
     );
-    db.run('UPDATE sales SET cancelled = 0, cancelled_at = NULL, updated_at = ? WHERE id = ?', now, id);
+    await db.run('UPDATE sales SET cancelled = 0, cancelled_at = NULL, updated_at = ? WHERE id = ?', now, id);
   });
 
-  const sale = getSale(id);
+  const sale = await getSale(id);
   const alert = await notify
     .evaluateProduct(row.product_id, { req, reason: 'sale restored' })
     .catch((error) => ({ skipped: 'error', error: error.message }));
@@ -300,10 +305,10 @@ async function restoreSale(id, { req, actor = '' } = {}) {
 
 /* ------------------------------- querying ------------------------------- */
 
-function buildFilters(query) {
+async function buildFilters(query) {
   const where = [];
   const params = [];
-  const tz = db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+  const tz = await db.getSetting('shop.timezone') || time.DEFAULT_TZ;
   const today = time.shopDate(new Date(), tz);
 
   if (query.date) {
@@ -335,25 +340,25 @@ function buildFilters(query) {
   return { where, params, today };
 }
 
-function listSales(query = {}) {
-  const { where, params } = buildFilters(query);
+async function listSales(query = {}) {
+  const { where, params } = await buildFilters(query);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const limit = Math.min(Math.max(Number(query.limit) || 100, 1), MAX_LIMIT);
   const offset = Math.max(Number(query.offset) || 0, 0);
-  const rows = db.all(
+  const rows = await db.all(
     `SELECT s.* FROM sales s ${whereSql} ORDER BY s.sold_at DESC, s.id DESC LIMIT ? OFFSET ?`,
     ...params,
     limit,
     offset,
   );
-  const total = db.get(`SELECT COUNT(*) AS n FROM sales s ${whereSql}`, ...params).n;
-  return { items: hydrate(rows), total, limit, offset };
+  const total = Number((await db.get(`SELECT COUNT(*) AS n FROM sales s ${whereSql}`, ...params)).n);
+  return { items: await hydrate(rows), total, limit, offset };
 }
 
-function summary(query = {}) {
-  const { where, params, today } = buildFilters({ ...query, status: query.status || 'active' });
+async function summary(query = {}) {
+  const { where, params, today } = await buildFilters({ ...query, status: query.status || "active" });
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const totals = db.get(
+  const totals = await db.get(
     `SELECT COUNT(*) AS transactions,
             COALESCE(SUM(quantity), 0) AS quantity,
             COALESCE(SUM(total), 0) AS revenue,
@@ -364,26 +369,26 @@ function summary(query = {}) {
 
   const byDay = query.date
     ? []
-    : db
-        .all(
+    : (
+        await db.all(
           `SELECT sale_date AS date, COUNT(*) AS transactions, COALESCE(SUM(quantity),0) AS quantity,
                   COALESCE(SUM(total),0) AS revenue
              FROM sales s ${whereSql}${whereSql ? ' AND' : 'WHERE'} s.cancelled = 0
             GROUP BY sale_date ORDER BY sale_date DESC LIMIT 60`,
           ...params,
         )
-        .map((r) => ({ ...r, revenue: round2(r.revenue) }));
+      ).map((r) => ({ ...r, revenue: round2(r.revenue) }));
 
-  const top = db
-    .all(
+  const top = (
+    await db.all(
       `SELECT product_name AS name, COALESCE(SUM(quantity),0) AS quantity, COALESCE(SUM(total),0) AS revenue
          FROM sales s ${whereSql}${whereSql ? ' AND' : 'WHERE'} s.cancelled = 0
         GROUP BY product_name ORDER BY revenue DESC LIMIT 5`,
       ...params,
     )
-    .map((r) => ({ ...r, revenue: round2(r.revenue) }));
+  ).map((r) => ({ ...r, revenue: round2(r.revenue) }));
 
-  const todayTotals = db.get(
+  const todayTotals = await db.get(
     `SELECT COUNT(*) AS transactions, COALESCE(SUM(quantity),0) AS quantity, COALESCE(SUM(total),0) AS revenue
        FROM sales WHERE sale_date = ? AND cancelled = 0`,
     today,
@@ -407,24 +412,25 @@ function summary(query = {}) {
 }
 
 /** Group today's (or a filtered range's) sales by date for the register UI. */
-function dailyRegister(query = {}) {
-  const date = query.date || time.shopDate(new Date(), db.getSetting('shop.timezone') || time.DEFAULT_TZ);
-  const list = listSales({ ...query, date, limit: query.limit || 500 });
-  const sum = summary({ date, q: query.q || '', productId: query.productId || '' });
+async function dailyRegister(query = {}) {
+  const tz = (await db.getSetting('shop.timezone')) || time.DEFAULT_TZ;
+  const date = query.date || time.shopDate(new Date(), tz);
+  const list = await listSales({ ...query, date, limit: query.limit || 500 });
+  const sum = await summary({ date, q: query.q || '', productId: query.productId || '' });
   return { date, ...list, summary: sum };
 }
 
-function productHistory(productId, query = {}) {
-  const product = db.get('SELECT * FROM products WHERE id = ?', productId);
+async function productHistory(productId, query = {}) {
+  const product = await db.get('SELECT * FROM products WHERE id = ?', productId);
   if (!product) throw notFound('Product');
-  const sales = listSales({ productId, from: query.from, to: query.to, limit: query.limit || 200 });
-  const agg = db.get(
+  const sales = await listSales({ productId, from: query.from, to: query.to, limit: query.limit || 200 });
+  const agg = await db.get(
     `SELECT COUNT(*) AS transactions, COALESCE(SUM(quantity),0) AS quantity,
             COALESCE(SUM(total),0) AS revenue
        FROM sales WHERE product_id = ? AND cancelled = 0`,
     productId,
   );
-  const movements = db.all(
+  const movements = await db.all(
     'SELECT * FROM stock_movements WHERE product_id = ? ORDER BY moved_at DESC, id DESC LIMIT 100',
     productId,
   );
@@ -445,11 +451,11 @@ function productHistory(productId, query = {}) {
   };
 }
 
-function todaySales(limit = 8) {
-  const tz = db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+async function todaySales(limit = 8) {
+  const tz = await db.getSetting('shop.timezone') || time.DEFAULT_TZ;
   const today = time.shopDate(new Date(), tz);
-  return hydrate(
-    db.all(
+  return await hydrate(
+    await db.all(
       'SELECT * FROM sales WHERE sale_date = ? AND cancelled = 0 ORDER BY sold_at DESC, id DESC LIMIT ?',
       today,
       limit,
@@ -457,17 +463,17 @@ function todaySales(limit = 8) {
   );
 }
 
-function recentSales(limit = 8) {
-  return hydrate(
-    db.all('SELECT * FROM sales WHERE cancelled = 0 ORDER BY sold_at DESC, id DESC LIMIT ?', Math.min(limit, 50)),
+async function recentSales(limit = 8) {
+  return await hydrate(
+    await db.all('SELECT * FROM sales WHERE cancelled = 0 ORDER BY sold_at DESC, id DESC LIMIT ?', Math.min(limit, 50)),
   );
 }
 
-function salesForExport(query = {}) {
-  const { where, params } = buildFilters(query);
+async function salesForExport(query = {}) {
+  const { where, params } = await buildFilters(query);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  return hydrate(
-    db.all(`SELECT s.* FROM sales s ${whereSql} ORDER BY s.sold_at DESC, s.id DESC LIMIT 50000`, ...params),
+  return await hydrate(
+    await db.all(`SELECT s.* FROM sales s ${whereSql} ORDER BY s.sold_at DESC, s.id DESC LIMIT 50000`, ...params),
   );
 }
 

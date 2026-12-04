@@ -6,21 +6,21 @@ const { id } = require('../lib/validate');
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  res.json(sales.listSales(req.query));
+router.get('/', async (req, res) => {
+  res.json(await sales.listSales(req.query));
 });
 
-router.get('/summary', (req, res) => {
-  res.json(sales.summary(req.query));
+router.get('/summary', async (req, res) => {
+  res.json(await sales.summary(req.query));
 });
 
-router.get('/register', (req, res) => {
-  res.json(sales.dailyRegister(req.query));
+router.get('/register', async (req, res) => {
+  res.json(await sales.dailyRegister(req.query));
 });
 
-router.get('/export.csv', (req, res, next) => {
+router.get('/export.csv', async (req, res, next) => {
   try {
-    const result = require('../services/reports').salesCsv(req.query);
+    const result = await require('../services/reports').salesCsv(req.query);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
     res.send(result.content);
@@ -29,8 +29,8 @@ router.get('/export.csv', (req, res, next) => {
   }
 });
 
-router.get('/:id', (req, res) => {
-  res.json(sales.getSale(id(req.params.id)));
+router.get('/:id', async (req, res) => {
+  res.json(await sales.getSale(id(req.params.id)));
 });
 
 router.post('/', async (req, res, next) => {

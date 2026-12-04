@@ -34,6 +34,39 @@ npm run backup -- --photos --list
 
 Requirements: **Node ≥ 22.5** (for `node:sqlite`). No build step, no bundler, no native addons.
 
+### Tests
+
+```bash
+npm run test:unit        # business rules on SQLite
+npm run test:postgres    # the same services on the Postgres dialect (pg-mem)
+npm run test:ui          # full browser-level flow (jsdom)
+npm test                 # all three (57 tests)
+```
+
+---
+
+## Deploying to Vercel with Supabase (persistent data)
+
+The app runs unchanged on Vercel's serverless runtime when `DATABASE_URL` points at Postgres —
+`server/db.js` picks the Postgres driver automatically. The Vercel project uses `inventory/` as its
+**root directory** (`inventory/vercel.json` sets `outputDirectory: public` and routes `/api/*` to
+`api/index.js`).
+
+1. **Create a Supabase project** and run `server/db/schema.postgres.sql` in the SQL editor.
+2. **In Vercel → Project → Settings → Environment Variables** set:
+   - `DATABASE_URL` — Supabase *connection pooler* string:
+     `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres`
+   - `ADMIN_USERNAME` / `ADMIN_PASSWORD` — first-run admin (default `storeadmin` / `shop12345`)
+   - `PUBLIC_BASE_URL` — the public origin, e.g. `https://stockroom-shop.vercel.app`
+   - optional `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` for cloud photo storage
+3. **Deploy** with root directory `inventory/`. The schema is created on the first `/api` request
+   (`db.driver.ready()`), so a fresh database works immediately.
+
+**Photos on serverless:** the Vercel filesystem is read-only/ephemeral, so uploads only survive in
+Supabase Storage. Create a public bucket named `product-photos`, then in **Settings → Storage**
+choose the Supabase driver (or set `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`). Sales, products,
+stock history and alerts always persist in Postgres.
+
 ---
 
 ## What is implemented

@@ -19,10 +19,12 @@ function toCsv(headers, rows) {
   return `\ufeff${lines.join('\r\n')}\r\n`;
 }
 
-const tz = () => db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+async function tz() {
+  return (await db.getSetting('shop.timezone')) || time.DEFAULT_TZ;
+}
 
-function resolveRange(query = {}) {
-  const today = time.shopDate(new Date(), tz());
+async function resolveRange(query = {}) {
+  const today = time.shopDate(new Date(), await tz());
   if (query.date) {
     return { from: query.date, to: query.date, label: query.date };
   }
@@ -31,9 +33,9 @@ function resolveRange(query = {}) {
   return { from, to, label: from === to ? from : `${from} to ${to}` };
 }
 
-function salesCsv(query = {}) {
-  const { from, to } = resolveRange(query);
-  const rows = db.all(
+async function salesCsv(query = {}) {
+  const { from, to } = await resolveRange(query);
+  const rows = await db.all(
     `SELECT * FROM sales WHERE sale_date >= ? AND sale_date <= ? ORDER BY sold_at DESC, id DESC`,
     from,
     to,
@@ -53,14 +55,16 @@ function salesCsv(query = {}) {
     'Status',
     'Note',
   ];
+  const skus = new Map(
+    (await db.all('SELECT id, sku FROM products')).map((p) => [p.id, p.sku]),
+  );
+  const clock = await tz();
   const body = rows.map((r) => {
-    const sku = r.product_id
-      ? db.get('SELECT sku FROM products WHERE id = ?', r.product_id)?.sku || ''
-      : '';
+    const sku = r.product_id ? skus.get(r.product_id) || '' : '';
     return [
       r.id,
       r.sale_date,
-      time.shopClock(r.sold_at, tz()),
+      time.shopClock(r.sold_at, clock),
       r.product_name,
       r.producer,
       sku,
@@ -85,8 +89,8 @@ function salesCsv(query = {}) {
   };
 }
 
-function productsCsv() {
-  const rows = db.all('SELECT * FROM products ORDER BY sku');
+async function productsCsv() {
+  const rows = await db.all('SELECT * FROM products ORDER BY sku');
   const headers = [
     'SKU',
     'Product',
@@ -116,9 +120,9 @@ function productsCsv() {
   return { filename: 'products.csv', content: toCsv(headers, body), rows: rows.length };
 }
 
-function stockHistoryCsv(query = {}) {
-  const { from, to } = resolveRange(query);
-  const rows = db.all(
+async function stockHistoryCsv(query = {}) {
+  const { from, to } = await resolveRange(query);
+  const rows = await db.all(
     `SELECT * FROM stock_movements WHERE moved_date >= ? AND moved_date <= ? ORDER BY moved_at DESC, id DESC`,
     from,
     to,
@@ -136,10 +140,11 @@ function stockHistoryCsv(query = {}) {
     'Note',
     'By',
   ];
+  const clock = await tz();
   const body = rows.map((r) => [
     r.id,
     r.moved_date,
-    time.shopClock(r.moved_at, tz()),
+    time.shopClock(r.moved_at, clock),
     r.product_name,
     r.type,
     r.prev_stock,
@@ -152,8 +157,8 @@ function stockHistoryCsv(query = {}) {
   return { filename: `stock-history-${from}-to-${to}.csv`, content: toCsv(headers, body), rows: rows.length };
 }
 
-function alertsCsv() {
-  const rows = db.all('SELECT * FROM low_stock_alerts ORDER BY created_at DESC LIMIT 5000');
+async function alertsCsv() {
+  const rows = await db.all('SELECT * FROM low_stock_alerts ORDER BY created_at DESC LIMIT 5000');
   const headers = [
     'Alert ID',
     'Created',
@@ -186,9 +191,9 @@ function alertsCsv() {
 }
 
 /** Revenue by date, top products, margins and stock valuation for Reports. */
-function report(query = {}) {
-  const { from, to, label } = resolveRange(query);
-  const dayRows = db.all(
+async function report(query = {}) {
+  const { from, to, label } = await resolveRange(query);
+  const dayRows = await db.all(
     `SELECT sale_date AS date, COUNT(*) AS transactions, SUM(quantity) AS quantity,
             SUM(total) AS revenue, SUM(total - purchase_price*quantity) AS profit
        FROM sales WHERE sale_date >= ? AND sale_date <= ? AND cancelled = 0
@@ -219,8 +224,8 @@ function report(query = {}) {
     };
   });
 
-  const topProducts = db
-    .all(
+  const topProducts = (
+    await db.all(
       `SELECT product_name AS name, producer, SUM(quantity) AS quantity, SUM(total) AS revenue,
               SUM(total - purchase_price*quantity) AS profit
          FROM sales WHERE sale_date >= ? AND sale_date <= ? AND cancelled = 0
@@ -228,31 +233,39 @@ function report(query = {}) {
       from,
       to,
     )
-    .map((r) => ({ ...r, revenue: round2(r.revenue), profit: round2(r.profit) }));
+  ).map((r) => ({ ...r, revenue: round2(r.revenue), profit: round2(r.profit) }));
 
-  const slowMovers = db
-    .all(
-      `SELECT p.id, p.name, p.sku, p.stock, p.min_stock, p.purchase_price,
-              COALESCE((SELECT SUM(quantity) FROM sales s WHERE s.product_id = p.id AND s.cancelled = 0
-                         AND s.sale_date >= ? AND s.sale_date <= ?), 0) AS sold
-         FROM products p ORDER BY sold ASC, p.stock DESC LIMIT 8`,
-      from,
-      to,
-    )
+  // Units sold per product in the range, joined once (portable across engines).
+  const soldRows = await db.all(
+    `SELECT product_id, COALESCE(SUM(quantity), 0) AS sold
+       FROM sales
+      WHERE cancelled = 0 AND sale_date >= ? AND sale_date <= ? AND product_id IS NOT NULL
+      GROUP BY product_id`,
+    from,
+    to,
+  );
+  const soldByProduct = new Map(soldRows.map((r) => [Number(r.product_id), Number(r.sold)]));
+  const allProducts = await db.all(
+    'SELECT id, name, sku, stock, min_stock, purchase_price FROM products',
+  );
+  const slowMovers = allProducts
     .map((r) => ({
       ...r,
+      sold: soldByProduct.get(Number(r.id)) || 0,
       value: round2(r.stock * r.purchase_price),
       isLow: r.stock < r.min_stock,
-    }));
+    }))
+    .sort((a, b) => a.sold - b.sold || b.stock - a.stock)
+    .slice(0, 8);
 
-  const valuation = db.get(
+  const valuation = await db.get(
     `SELECT COUNT(*) AS products, COALESCE(SUM(stock),0) AS units,
             COALESCE(SUM(stock*purchase_price),0) AS cost_value,
             COALESCE(SUM(stock*selling_price),0) AS retail_value
        FROM products`,
   );
 
-  const cancelled = db.get(
+  const cancelled = await db.get(
     `SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS value FROM sales
       WHERE sale_date >= ? AND sale_date <= ? AND cancelled = 1`,
     from,
@@ -279,14 +292,14 @@ function report(query = {}) {
       retailValue: round2(valuation.retail_value),
       potentialProfit: round2(valuation.retail_value - valuation.cost_value),
     },
-    cancelled: { count: cancelled.n, value: round2(cancelled.value) },
+    cancelled: { count: Number(cancelled.n), value: round2(cancelled.value) },
     generatedAt: new Date().toISOString(),
   };
 }
 
 /** Storage health figures shown in Settings. */
-function storageBreakdown() {
-  const rows = db.all('SELECT storage_key, size FROM product_photos');
+async function storageBreakdown() {
+  const rows = await db.all('SELECT storage_key, size FROM product_photos');
   const totalBytes = rows.reduce((s, r) => s + (r.size || 0), 0);
   return {
     photos: rows.length,

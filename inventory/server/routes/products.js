@@ -11,20 +11,24 @@ const { id } = require('../lib/validate');
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  res.json(products.listProducts(req.query));
+router.get('/', async (req, res) => {
+  res.json(await products.listProducts(req.query));
 });
 
-router.get('/meta/sku-suggestion', (req, res) => {
-  res.json({ sku: products.suggestSku() });
+router.get('/meta/sku-suggestion', async (req, res, next) => {
+  try {
+    res.json({ sku: await products.suggestSku() });
+  } catch (error) {
+    next(error);
+  }
 });
 
-router.get('/:id', (req, res) => {
-  res.json(products.getProduct(id(req.params.id)));
+router.get('/:id', async (req, res) => {
+  res.json(await products.getProduct(id(req.params.id)));
 });
 
-router.get('/:id/history', (req, res) => {
-  res.json(sales.productHistory(id(req.params.id), req.query));
+router.get('/:id/history', async (req, res) => {
+  res.json(await sales.productHistory(id(req.params.id), req.query));
 });
 
 router.post('/', handleUpload, async (req, res, next) => {
@@ -117,7 +121,7 @@ router.post('/:id/photos', handleUpload, async (req, res, next) => {
       res.status(400).json({ error: 'Choose at least one photo to upload.' });
       return;
     }
-    const existing = db.get('SELECT COUNT(*) AS n FROM product_photos WHERE product_id = ?', productId).n;
+    const existing = Number((await db.get('SELECT COUNT(*) AS n FROM product_photos WHERE product_id = ?', productId)).n);
     if (existing + files.length > config.MAX_PHOTOS_PER_PRODUCT) {
       res.status(400).json({
         error: `A product can have at most ${config.MAX_PHOTOS_PER_PRODUCT} photos (currently ${existing}).`,
@@ -131,20 +135,22 @@ router.post('/:id/photos', handleUpload, async (req, res, next) => {
   }
 });
 
-router.patch('/:id/photos/:photoId/primary', (req, res, next) => {
+router.patch('/:id/photos/:photoId/primary', async (req, res, next) => {
   try {
     const productId = id(req.params.id);
     const photoId = id(req.params.photoId, 'photoId');
-    const photo = db.get('SELECT * FROM product_photos WHERE id = ? AND product_id = ?', photoId, productId);
+    const photo = await db.get('SELECT * FROM product_photos WHERE id = ? AND product_id = ?', photoId, productId);
     if (!photo) return res.status(404).json({ error: 'Photo not found' });
-    const others = db.all(
+    const others = await db.all(
       'SELECT id FROM product_photos WHERE product_id = ? AND id != ? ORDER BY sort_order ASC, id ASC',
       productId,
       photoId,
     );
-    db.run('UPDATE product_photos SET sort_order = 0 WHERE id = ?', photoId);
-    others.forEach((p, index) => db.run('UPDATE product_photos SET sort_order = ? WHERE id = ?', index + 1, p.id));
-    res.json(products.getProduct(productId));
+    await db.run('UPDATE product_photos SET sort_order = 0 WHERE id = ?', photoId);
+    for (const [index, p] of others.entries()) {
+      await db.run('UPDATE product_photos SET sort_order = ? WHERE id = ?', index + 1, p.id);
+    }
+    res.json(await products.getProduct(productId));
   } catch (error) {
     next(error);
   }
@@ -154,16 +160,16 @@ router.delete('/:id/photos/:photoId', async (req, res, next) => {
   try {
     const productId = id(req.params.id);
     const photoId = id(req.params.photoId, 'photoId');
-    const photo = db.get('SELECT * FROM product_photos WHERE id = ? AND product_id = ?', photoId, productId);
+    const photo = await db.get('SELECT * FROM product_photos WHERE id = ? AND product_id = ?', photoId, productId);
     if (!photo) return res.status(404).json({ error: 'Photo not found' });
-    const count = db.get('SELECT COUNT(*) AS n FROM product_photos WHERE product_id = ?', productId).n;
+    const count = Number((await db.get('SELECT COUNT(*) AS n FROM product_photos WHERE product_id = ?', productId)).n);
     if (count <= 1) {
       return res.status(400).json({ error: 'A product needs at least one photo. Upload a replacement first.' });
     }
-    db.run('DELETE FROM product_photos WHERE id = ?', photoId);
-    const used = db.get('SELECT id FROM sales WHERE photo_key = ? LIMIT 1', photo.storage_key);
+    await db.run('DELETE FROM product_photos WHERE id = ?', photoId);
+    const used = await db.get('SELECT id FROM sales WHERE photo_key = ? LIMIT 1', photo.storage_key);
     if (!used) await storage.remove(photo.storage_key);
-    res.json(products.getProduct(productId));
+    res.json(await products.getProduct(productId));
   } catch (error) {
     next(error);
   }

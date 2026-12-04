@@ -20,10 +20,11 @@ const db = require('../server/db');
 const products = require('../server/services/products');
 const sales = require('../server/services/sales');
 
-before(() => {
+before(async () => {
   // Settings rows used by the services.
-  db.setSetting('shop', { ...db.getSetting('shop'), timezone: 'Asia/Kolkata', default_min_stock: 12 });
-  db.setSetting('alerts', { enabled: true, channel: 'test', phone: '8900381647', recipients: ['8900381647'] });
+  const shop = await db.getSetting('shop');
+  await db.setSetting('shop', { ...shop, timezone: 'Asia/Kolkata', default_min_stock: 12 });
+  await db.setSetting('alerts', { enabled: true, channel: 'test', phone: '8900381647', recipients: ['8900381647'] });
 });
 
 after(() => {
@@ -98,10 +99,10 @@ const realFetch = globalThis.fetch;
 const sentMessages = [];
 
 /** Point the shop at a fake MSG91 account and capture outbound sends. */
-function useAcceptingProvider(enabled = true) {
-  const base = db.getSettings();
-  db.setSetting('alerts', { ...base.alerts, enabled: true, channel: enabled ? 'msg91' : 'test' });
-  db.setSetting('integrations', enabled ? { MSG91_AUTH_KEY: 'unit-test-key', MSG91_SENDER_ID: 'SHOP' } : {});
+async function useAcceptingProvider(enabled = true) {
+  const base = await db.getSettings();
+  await db.setSetting('alerts', { ...base.alerts, enabled: true, channel: enabled ? 'msg91' : 'test' });
+  await db.setSetting('integrations', enabled ? { MSG91_AUTH_KEY: 'unit-test-key', MSG91_SENDER_ID: 'SHOP' } : {});
   sentMessages.length = 0;
 }
 
@@ -138,10 +139,10 @@ describe('low-stock alert state machine', () => {
     assert.equal(notify.normalisePhone('918900381647'), '+918900381647');
   });
 
-  test('falls back to the simulator when no provider keys exist', () => {
-    const settings = db.getSettings();
-    assert.equal(notify.activeChannel({ ...settings, integrations: {} }), 'test');
-    const configured = notify.activeChannel({
+  test('falls back to the simulator when no provider keys exist', async () => {
+    const settings = await db.getSettings();
+    assert.equal(await notify.activeChannel({ ...settings, integrations: {} }), 'test');
+    const configured = await notify.activeChannel({
       ...settings,
       integrations: { MSG91_AUTH_KEY: 'key' },
       alerts: { ...settings.alerts, channel: 'msg91' },
@@ -150,33 +151,33 @@ describe('low-stock alert state machine', () => {
   });
 
   test('one alert per low-stock episode, re-armed only after restocking', async () => {
-    useAcceptingProvider(true);
+    await useAcceptingProvider(true);
     const sent = sentMessages;
     const product = await products.createProduct({ name: 'Alert Episode Product', stock: 20, minStock: 12, sellingPrice: 50 });
-    assert.equal(db.get('SELECT alert_active FROM products WHERE id = ?', product.id).alert_active, 0);
+    assert.equal((await db.get('SELECT alert_active FROM products WHERE id = ?', product.id)).alert_active, 0);
 
     // Drop from 20 → 10 (below 12): first alert. applyStockChange treats a
     // positive `add` as stock coming in, so removing 10 is a target change.
-    const first = products.applyStockChange(product.id, { target: 10, type: 'adjustment' });
+    const first = await products.applyStockChange(product.id, { target: 10, type: 'adjustment' });
     assert.equal(first.next, 10);
     const r1 = await notify.evaluateProduct(product.id, {});
     assert.equal(r1.sent, true, 'first crossing sends');
     assert.equal(sent.length, 1);
 
     // Another drop inside the same episode: suppressed.
-    products.applyStockChange(product.id, { target: 8, type: 'adjustment' });
+    await products.applyStockChange(product.id, { target: 8, type: 'adjustment' });
     const r2 = await notify.evaluateProduct(product.id, {});
     assert.equal(r2.skipped, 'already_alerted', 'no duplicate alert');
     assert.equal(sent.length, 1);
 
     // Restock above threshold: alert re-arms.
-    products.applyStockChange(product.id, { add: 15, type: 'stock_in' });
+    await products.applyStockChange(product.id, { add: 15, type: 'stock_in' });
     const r3 = await notify.evaluateProduct(product.id, {});
     assert.equal(r3.skipped, 'stock_ok');
-    assert.equal(db.get('SELECT alert_active FROM products WHERE id = ?', product.id).alert_active, 0);
+    assert.equal((await db.get('SELECT alert_active FROM products WHERE id = ?', product.id)).alert_active, 0);
 
     // Drop again: a new alert is allowed.
-    products.applyStockChange(product.id, { target: 3, type: 'adjustment' });
+    await products.applyStockChange(product.id, { target: 3, type: 'adjustment' });
     const r4 = await notify.evaluateProduct(product.id, {});
     assert.equal(r4.sent, true, 'second episode sends again');
     assert.equal(sent.length, 2);
@@ -184,33 +185,33 @@ describe('low-stock alert state machine', () => {
 
   test('failed sends are recorded as failed, never as sent', async () => {
     const product = await products.createProduct({ name: 'Offline Provider Product', stock: 15, minStock: 12, sellingPrice: 20 });
-    products.applyStockChange(product.id, { target: 10, type: 'adjustment' });
-    useAcceptingProvider(false);
+    await products.applyStockChange(product.id, { target: 10, type: 'adjustment' });
+    await useAcceptingProvider(false);
     const result = await notify.evaluateProduct(product.id, {});
     assert.equal(result.sent, false);
-    const row = db.get('SELECT * FROM low_stock_alerts WHERE product_id = ? ORDER BY id DESC LIMIT 1', product.id);
+    const row = await db.get('SELECT * FROM low_stock_alerts WHERE product_id = ? ORDER BY id DESC LIMIT 1', product.id);
     assert.equal(row.status, 'failed');
     assert.match(row.error, /No SMS\/WhatsApp provider is configured/);
     // The episode stays un-armed so a later successful send can still happen.
-    assert.equal(db.get('SELECT alert_active FROM products WHERE id = ?', product.id).alert_active, 0);
+    assert.equal((await db.get('SELECT alert_active FROM products WHERE id = ?', product.id)).alert_active, 0);
   });
 });
 
 describe('sales integrity', () => {
   test('selling more than stock is rejected and writes nothing', async () => {
     const product = await products.createProduct({ name: 'Stock Guard', stock: 3, minStock: 2, sellingPrice: 10 });
-    const before = db.get('SELECT COUNT(*) AS n FROM sales').n;
+    const before = Number((await db.get('SELECT COUNT(*) AS n FROM sales')).n);
     await assert.rejects(() => sales.createSale({ productId: product.id, quantity: 4 }), /Only 3 piece/);
-    assert.equal(db.get('SELECT COUNT(*) AS n FROM sales').n, before, 'no sale row written');
-    assert.equal(db.get(`SELECT stock FROM products WHERE id = ?`, product.id).stock, 3, 'stock unchanged');
+    assert.equal(Number((await db.get('SELECT COUNT(*) AS n FROM sales')).n), before, 'no sale row written');
+    assert.equal((await db.get(`SELECT stock FROM products WHERE id = ?`, product.id)).stock, 3, 'stock unchanged');
   });
 
   test('a sale writes a movement and reduces stock atomically', async () => {
     const product = await products.createProduct({ name: 'Atomic Sale', stock: 10, minStock: 2, sellingPrice: 25 });
     const { sale } = await sales.createSale({ productId: product.id, quantity: 2, unitPrice: 30 });
     assert.equal(sale.total, 60);
-    assert.equal(db.get('SELECT stock FROM products WHERE id = ?', product.id).stock, 8);
-    const movement = db.get("SELECT * FROM stock_movements WHERE sale_id = ? AND type = 'sale'", sale.id);
+    assert.equal((await db.get('SELECT stock FROM products WHERE id = ?', product.id)).stock, 8);
+    const movement = await db.get("SELECT * FROM stock_movements WHERE sale_id = ? AND type = 'sale'", sale.id);
     assert.equal(movement.prev_stock, 10);
     assert.equal(movement.sold, 2);
     assert.equal(movement.new_stock, 8);
@@ -223,14 +224,14 @@ describe('sales integrity', () => {
     await assert.rejects(() => sales.updateSale(sale.id, { quantity: 6 }), /Only 4 extra/);
     const reduced = await sales.updateSale(sale.id, { quantity: 1, unitPrice: 12 });
     assert.equal(reduced.sale.unitPrice, 12);
-    assert.equal(db.get('SELECT stock FROM products WHERE id = ?', product.id).stock, 4);
+    assert.equal((await db.get('SELECT stock FROM products WHERE id = ?', product.id)).stock, 4);
   });
 
   test('deleting a product keeps its historical sales', async () => {
     const product = await products.createProduct({ name: 'Delete Keep Sales', stock: 4, minStock: 1, sellingPrice: 10 });
     const { sale } = await sales.createSale({ productId: product.id, quantity: 1 });
     await products.deleteProduct(product.id, { confirmName: product.name });
-    const kept = db.get('SELECT * FROM sales WHERE id = ?', sale.id);
+    const kept = await db.get('SELECT * FROM sales WHERE id = ?', sale.id);
     assert.ok(kept, 'sale row survives');
     assert.equal(kept.product_id, null, 'product reference cleared, name snapshot kept');
     assert.equal(kept.product_name, 'Delete Keep Sales');
@@ -240,7 +241,7 @@ describe('sales integrity', () => {
     const product = await products.createProduct({ name: 'Typed Confirmation', stock: 1, minStock: 1 });
     await assert.rejects(() => products.deleteProduct(product.id, { confirmName: 'wrong' }), /does not match/);
     await assert.rejects(() => products.deleteProduct(product.id, {}), /Type the product name/);
-    assert.ok(db.get('SELECT id FROM products WHERE id = ?', product.id), 'still present');
+    assert.ok(await db.get('SELECT id FROM products WHERE id = ?', product.id), 'still present');
   });
 });
 

@@ -83,16 +83,20 @@ router.get('/database', async (req, res, next) => {
   }
 });
 
-router.get('/health', (req, res) => {
-  const products = db.get('SELECT COUNT(*) AS n FROM products').n;
-  const sales = db.get('SELECT COUNT(*) AS n FROM sales').n;
-  const writes = db.get("SELECT COUNT(*) AS n FROM stock_movements").n;
-  res.json({
-    ok: true,
-    database: 'sqlite',
-    dbPath: config.DB_PATH,
-    tables: { products, sales, movements: writes },
-  });
+router.get('/health', async (req, res, next) => {
+  try {
+    const products = Number((await db.get('SELECT COUNT(*) AS n FROM products')).n);
+    const sales = Number((await db.get('SELECT COUNT(*) AS n FROM sales')).n);
+    const writes = Number((await db.get('SELECT COUNT(*) AS n FROM stock_movements')).n);
+    res.json({
+      ok: true,
+      database: db.driver.kind,
+      dbPath: db.driver.kind === 'sqlite' ? config.DB_PATH : null,
+      tables: { products, sales, movements: writes },
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 module.exports = router;

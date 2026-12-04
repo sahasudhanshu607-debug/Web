@@ -9,29 +9,29 @@ const { id } = require('../lib/validate');
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
-  const settings = db.getSettings();
-  const lowRows = db.all('SELECT * FROM products WHERE stock < min_stock ORDER BY (min_stock - stock) DESC, stock ASC');
-  const photoMap = products.photosForMany(lowRows.map((r) => r.id));
-  const recentlyRestocked = db.all(
+router.get('/', async (req, res) => {
+  const settings = await db.getSettings();
+  const lowRows = await db.all('SELECT * FROM products WHERE stock < min_stock ORDER BY (min_stock - stock) DESC, stock ASC');
+  const photoMap = await products.photosForMany(lowRows.map((r) => r.id));
+  const recentlyRestocked = await db.all(
     `SELECT * FROM products WHERE alert_active = 0 AND stock >= min_stock ORDER BY updated_at DESC LIMIT 6`,
   );
-  const recipients = notify.alertRecipients(settings);
-  const channel = notify.activeChannel(settings);
-  const lastSent = db.get("SELECT * FROM low_stock_alerts WHERE status = 'sent' ORDER BY created_at DESC LIMIT 1");
+  const recipients = await notify.alertRecipients(settings);
+  const channel = await notify.activeChannel(settings);
+  const lastSent = await db.get("SELECT * FROM low_stock_alerts WHERE status = 'sent' ORDER BY created_at DESC LIMIT 1");
 
   res.json({
     lowStock: lowRows.map((p) => products.serialize(p, photoMap.get(p.id) || [], settings)),
     recentlyRestocked: recentlyRestocked.map((p) => products.serialize(p, photoMap.get(p.id) || [], settings)),
-    alerts: db.all(
+    alerts: await db.all(
       `SELECT * FROM low_stock_alerts ORDER BY created_at DESC LIMIT ${Math.min(Number(req.query.limit) || 60, 300)}`,
     ),
     totals: {
       low: lowRows.length,
       pending: lowRows.filter((r) => !r.alert_active).length,
-      sent: db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'sent'").n,
-      failed: db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'failed'").n,
-      simulated: db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'simulated'").n,
+      sent: Number((await db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'sent'")).n),
+      failed: Number((await db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'failed'")).n),
+      simulated: Number((await db.get("SELECT COUNT(*) AS n FROM low_stock_alerts WHERE status = 'simulated'")).n),
     },
     alertSettings: {
       enabled: settings['alerts']?.enabled !== false,
@@ -73,7 +73,7 @@ router.post('/:productId/send', async (req, res, next) => {
 
 router.post('/recheck', async (req, res, next) => {
   try {
-    const rows = db.all('SELECT id FROM products WHERE stock < min_stock');
+    const rows = await db.all('SELECT id FROM products WHERE stock < min_stock');
     const results = [];
     for (const row of rows) {
       results.push({ productId: row.id, ...(await notify.evaluateProduct(row.id, { req, reason: 'manual recheck' })) });

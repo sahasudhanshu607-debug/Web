@@ -10,10 +10,10 @@ const time = require('../lib/time');
 
 const router = express.Router();
 
-function sparkline(days) {
-  const tz = db.getSetting('shop.timezone') || time.DEFAULT_TZ;
+async function sparkline(days) {
+  const tz = await db.getSetting('shop.timezone') || time.DEFAULT_TZ;
   const dates = time.lastShopDates(days, tz);
-  const rows = db.all(
+  const rows = await db.all(
     `SELECT sale_date AS date, SUM(total) AS revenue, SUM(quantity) AS quantity
        FROM sales WHERE cancelled = 0 AND sale_date >= ? GROUP BY sale_date`,
     dates[0],
@@ -26,23 +26,24 @@ function sparkline(days) {
   }));
 }
 
-router.get('/', (req, res) => {
-  const stats = products.stats();
-  const lowList = db.all(
+router.get('/', async (req, res, next) => {
+  try {
+  const stats = await products.stats();
+  const lowList = await db.all(
     'SELECT * FROM products WHERE stock < min_stock ORDER BY (min_stock - stock) DESC, stock ASC LIMIT 6',
   );
-  const photoMap = products.photosForMany(lowList.map((p) => p.id));
-  const settings = db.getSettings();
+  const photoMap = await products.photosForMany(lowList.map((p) => p.id));
+  const settings = await db.getSettings();
 
   res.json({
     stats,
-    todaySales: sales.todaySales(8),
-    recentSales: sales.recentSales(8),
-    recentStock: stock.recent(6),
+    todaySales: await sales.todaySales(8),
+    recentSales: await sales.recentSales(8),
+    recentStock: await stock.recent(6),
     lowStock: lowList.map((p) => products.serialize(p, photoMap.get(p.id) || [], settings)),
-    trend: sparkline(14),
-    topProducts: sales.summary({}).topProducts,
-    alerts: db.all('SELECT * FROM low_stock_alerts ORDER BY created_at DESC LIMIT 5'),
+    trend: await sparkline(14),
+    topProducts: (await sales.summary({})).topProducts,
+    alerts: await db.all('SELECT * FROM low_stock_alerts ORDER BY created_at DESC LIMIT 5'),
     storage: storage.storageStatus(),
     shop: {
       name: settings['shop']?.name || 'StockRoom',
@@ -50,6 +51,9 @@ router.get('/', (req, res) => {
       currency: settings['shop']?.currency || 'INR',
     },
   });
+  } catch (error) {
+    next(error);
+  }
 });
 
 module.exports = router;
