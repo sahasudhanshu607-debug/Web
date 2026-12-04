@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+*.log
+# generated source images (the optimised webp files are committed)
+build-img/
+image-search/

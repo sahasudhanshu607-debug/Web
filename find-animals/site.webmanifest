@@ -1,0 +1,13 @@
+{
+  "name": "Find Animals — field guide",
+  "short_name": "Find Animals",
+  "description": "Click any animal photograph to read its name, habitat, diet, size and range — in ten languages.",
+  "start_url": "./",
+  "display": "browser",
+  "background_color": "#f4efe6",
+  "theme_color": "#14110d",
+  "icons": [
+    { "src": "assets/img/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "assets/img/icon-192.png", "sizes": "192x192", "type": "image/png" }
+  ]
+}
