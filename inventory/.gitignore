@@ -1,0 +1,10 @@
+node_modules/
+data/inventory.db
+data/inventory.db-shm
+data/inventory.db-wal
+data/uploads/*
+!data/uploads/.gitkeep
+data/backups/*
+!data/backups/.gitkeep
+.env
+.DS_Store

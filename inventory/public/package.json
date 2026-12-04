@@ -1,0 +1,5 @@
+{
+  "//": "Marks the browser bundle as ES modules so Node-based tooling (tests, linters) parses it correctly. Browsers use the <script type=module> tag and ignore this file.",
+  "type": "module",
+  "private": true
+}
