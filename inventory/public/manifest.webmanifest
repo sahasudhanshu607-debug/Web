@@ -1,0 +1,17 @@
+{
+  "name": "StockRoom — Inventory & Daily Sales",
+  "short_name": "StockRoom",
+  "description": "Inventory, daily sales register and low-stock alerts for a retail or wholesale shop.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f8fb",
+  "theme_color": "#1b64f2",
+  "icons": [
+    {
+      "src": "/assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

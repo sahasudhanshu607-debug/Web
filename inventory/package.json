@@ -1,0 +1,29 @@
+{
+  "name": "stockroom-inventory",
+  "version": "1.0.0",
+  "private": true,
+  "description": "StockRoom — inventory, daily sales register and low-stock alerts for a retail/wholesale shop",
+  "type": "commonjs",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test --test-timeout=60000 tests/unit.test.js tests/postgres.test.js tests/ui.e2e.test.js",
+    "test:unit": "node --test --test-timeout=30000 tests/unit.test.js",
+    "test:postgres": "node --test --test-timeout=30000 tests/postgres.test.js",
+    "test:ui": "node --test --test-timeout=60000 tests/ui.e2e.test.js",
+    "backup": "node scripts/backup.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "multer": "^2.0.2",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "jsdom": "^27.4.0",
+    "pg-mem": "^3.0.14"
+  }
+}
