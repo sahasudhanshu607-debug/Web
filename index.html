@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiln — Trace, score, and debug every AI agent run</title>
+<meta name="description" content="Kiln captures every agent run span by span — prompts, tool calls, retries, token spend — then scores each run with evals so regressions never reach production.">
+<link rel="canonical" href="https://kiln.dev/">
+<meta name="theme-color" content="#08080a">
+<meta name="color-scheme" content="dark">
+
+<!-- Open Graph / social -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kiln">
+<meta property="og:title" content="Kiln — Every agent run, in full light">
+<meta property="og:description" content="Span-level traces, cost attribution, and evals for AI agents. Catch the regression before your users do.">
+<meta property="og:url" content="https://kiln.dev/">
+<meta property="og:image" content="https://kiln.dev/assets/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Kiln — trace waterfall of an AI agent run with eval scores">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Kiln — Every agent run, in full light">
+<meta name="twitter:description" content="Span-level traces, cost attribution, and evals for AI agents.">
+<meta name="twitter:image" content="https://kiln.dev/assets/img/og.png">
+
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/img/icon-192.png">
+<link rel="manifest" href="site.webmanifest">
+
+<!-- Self-hosted variable fonts: Geist + Geist Mono (SIL OFL 1.1) -->
+<link rel="preload" href="assets/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/styles.css">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "Kiln",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Any",
+      "description": "Observability and evals for AI agents: span-level traces, cost attribution, and automated regression scoring.",
+      "url": "https://kiln.dev/",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD",
+        "description": "Free tier: 50,000 spans per month, 7-day retention."
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "How long does setup take?", "acceptedAnswer": { "@type": "Answer", "text": "One npm install and four lines of code. If you already emit OpenTelemetry spans, point the OTLP exporter at Kiln and traces appear without code changes." } },
+        { "@type": "Question", "name": "Does Kiln store my prompt data?", "acceptedAnswer": { "@type": "Answer", "text": "You choose per project: full payloads, redacted payloads, or metadata only. Payloads are encrypted at rest with per-tenant keys and never used to train models." } },
+        { "@type": "Question", "name": "What counts as a span?", "acceptedAnswer": { "@type": "Answer", "text": "Any instrumented unit of work — an agent step, an LLM call, a tool invocation, a guardrail, or an eval. Nested calls inside a run count individually." } },
+        { "@type": "Question", "name": "Can I self-host?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The ingestion gateway and query API ship as a Helm chart for Kubernetes, with Postgres and ClickHouse backends." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- ============================ NAV ============================ -->
+<header class="nav" id="site-nav">
+  <div class="nav__inner container">
+    <a class="brand" href="#top" aria-label="Kiln — home">
+      <span class="brand__mark" aria-hidden="true">
+        <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <path d="M6.5 26V13.2C6.5 8.7 9.9 5 14 5s7.5 3.7 7.5 8.2V26" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".45"/>
+          <path d="M14 26.5c-3 0-5.4-2.3-5.4-5.2 0-2.9 2-4.6 3.2-6.1.9-1.1 1.4-2.2 1.1-3.6 2.9 1.4 4.2 3.3 4.2 5.2 0 .9-.3 1.7-.7 2.3 1.1.4 1.9 1.4 1.9 2.8 0 2.6-1.9 4.6-4.3 4.6Z" fill="url(#flame)"/>
+          <defs>
+            <linearGradient id="flame" x1="14" y1="10" x2="13" y2="26" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FFB578"/><stop offset=".45" stop-color="#FF6A3D"/><stop offset="1" stop-color="#C2410C"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </span>
+      <span class="brand__name">Kiln</span>
+    </a>
+
+    <nav class="nav__links" id="nav-links" aria-label="Primary">
+      <a href="#why" class="nav__link">Why Kiln</a>
+      <a href="#product" class="nav__link">Product</a>
+      <a href="#traces" class="nav__link">Live trace</a>
+      <a href="#pricing" class="nav__link">Pricing</a>
+      <a href="#faq" class="nav__link">FAQ</a>
+    </nav>
+
+    <div class="nav__actions">
+      <a class="btn btn--ghost btn--sm nav__signin" href="#start">Sign in</a>
+      <a class="btn btn--primary btn--sm" href="#start">Start free</a>
+      <button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">
+        <span class="menu-toggle__bars" aria-hidden="true"><span></span><span></span></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Mobile sheet -->
+  <div class="mobile-menu" id="mobile-menu" hidden>
+    <nav aria-label="Mobile">
+      <a href="#why">Why Kiln</a>
+      <a href="#product">Product</a>
+      <a href="#traces">Live trace</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn--primary btn--block" href="#start">Start free</a>
+    <p class="mobile-menu__note">Free for 50k spans/mo &middot; no card required</p>
+  </div>
+</header>
+
+<main id="main">
+  <span id="top"></span>
+
+  <!-- ============================ HERO ============================ -->
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero__grid-bg" aria-hidden="true"></div>
+    <div class="hero__glow" aria-hidden="true"></div>
+
+    <div class="container hero__inner">
+      <div class="hero__copy">
+        <a class="pill" href="#product">
+          <span class="pill__dot" aria-hidden="true"></span>
+          <span>New — eval suites with LLM judges</span>
+          <svg class="pill__arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+
+        <h1 class="hero__title" id="hero-title">
+          Every agent run,<br>
+          <span class="hero__title-accent">in full light.</span>
+        </h1>
+
+        <p class="hero__lede">
+          Kiln traces each step your agents take — prompts, tool calls, retries, token spend —
+          then scores every run with evals, so regressions are caught before your users find them.
+        </p>
+
+        <div class="hero__cta">
+          <a class="btn btn--primary btn--lg" href="#start">
+            Start free
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <a class="btn btn--outline btn--lg" href="#traces">
+            <span class="btn__rec" aria-hidden="true"></span>
+            Explore a live trace
+          </a>
+        </div>
+
+        <ul class="hero__meta">
+          <li>50k spans free</li>
+          <li>No credit card</li>
+          <li>OTel-native</li>
+        </ul>
+      </div>
+
+      <!-- Product visual: run card + floating annotations -->
+      <div class="hero__visual reveal" data-reveal>
+        <div class="run-card">
+          <div class="run-card__head">
+            <div class="run-card__id">
+              <span class="live-dot" aria-hidden="true"></span>
+              <span class="mono">support-triage</span>
+              <span class="run-card__sep" aria-hidden="true">/</span>
+              <span class="mono run-card__run">run_8f2c41a</span>
+            </div>
+            <span class="chip chip--ok">passed</span>
+          </div>
+
+          <div class="run-card__metrics">
+            <div class="metric">
+              <span class="metric__label">latency</span>
+              <span class="metric__value mono">4.28<span class="metric__unit">s</span></span>
+            </div>
+            <div class="metric">
+              <span class="metric__label">spans</span>
+              <span class="metric__value mono">11</span>
+            </div>
+            <div class="metric">
+              <span class="metric__label">cost</span>
+              <span class="metric__value mono">$0.0431</span>
+            </div>
+          </div>
+
+          <div class="wf" role="img" aria-label="Waterfall of 6 spans: agent.run 4.28s, llm.classify 1.12s, tool.tickets.get 210ms, llm.plan 1.86s, tool.refund.create 900ms failed, llm.draft_reply 640ms">
+            <div class="wf__row" style="--w:100%; --o:0; --i:0">
+              <span class="wf__name"><span class="dot dot--agent" aria-hidden="true"></span>agent.run</span>
+              <span class="wf__track"><span class="wf__bar wf__bar--agent"></span></span>
+              <span class="wf__ms mono">4.28s</span>
+            </div>
+            <div class="wf__row" style="--w:26%; --o:0.6%; --i:1">
+              <span class="wf__name"><span class="dot dot--llm" aria-hidden="true"></span>llm.classify</span>
+              <span class="wf__track"><span class="wf__bar wf__bar--llm"></span></span>
+              <span class="wf__ms mono">1.12s</span>
+            </div>
+            <div class="wf__row" style="--w:9%; --o:27%; --i:2">
+              <span class="wf__name"><span class="dot dot--tool" aria-hidden="true"></span>tool.tickets.get</span>
+              <span class="wf__track"><span class="wf__bar wf__bar--tool"></span></span>
+              <span class="wf__ms mono">210ms</span>
+            </div>
+            <div class="wf__row" style="--w:43%; --o:32%; --i:3">
+              <span class="wf__name"><span class="dot dot--llm" aria-hidden="true"></span>llm.plan</span>
+              <span class="wf__track"><span class="wf__bar wf__bar--llm"></span></span>
+              <span class="wf__ms mono">1.86s</span>
+            </div>
+            <div class="wf__row wf__row--err" style="--w:21%; --o:44%; --i:4">
+              <span class="wf__name"><span class="dot dot--err" aria-hidden="true"></span>tool.refund.create</span>
+              <span class="wf__track"><span class="wf__bar wf__bar--err"></span></span>
+              <span class="wf__ms mono">503</span>
+            </div>
+            <div class="wf__row" style="--w:15%; --o:77%; --i:5">
+              <span class="wf__name"><span class="dot dot--llm" aria-hidden="true"></span>llm.draft_reply</span>
+              <span class="wf__track"><span class="wf__bar wf__bar--llm"></span></span>
+              <span class="wf__ms mono">640ms</span>
+            </div>
+            <p class="wf__more mono">+ 5 more spans &middot; guardrail, evals, retry</p>
+          </div>
+
+          <div class="run-card__foot">
+            <span class="run-card__foot-label">evals</span>
+            <div class="score">
+              <span class="score__label">groundedness</span>
+              <span class="score__bar" aria-hidden="true"><span style="--s:94%"></span></span>
+              <span class="score__value mono">0.94</span>
+            </div>
+            <div class="score">
+              <span class="score__label">tone match</span>
+              <span class="score__bar" aria-hidden="true"><span style="--s:88%"></span></span>
+              <span class="score__value mono">0.88</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="float-card float-card--score" aria-hidden="true">
+          <svg viewBox="0 0 44 44" class="ring">
+            <circle cx="22" cy="22" r="18" class="ring__bg"/>
+            <circle cx="22" cy="22" r="18" class="ring__fg"/>
+          </svg>
+          <div class="float-card__body">
+            <span class="float-card__k">eval score</span>
+            <span class="float-card__v mono">94<span class="float-card__dim">/100</span></span>
+          </div>
+        </div>
+
+        <div class="float-card float-card--alert" aria-hidden="true">
+          <span class="alert-ico">
+            <svg viewBox="0 0 16 16"><path d="M8 2.2 14 13H2L8 2.2Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 6.4v3.1M8 11.3v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </span>
+          <div class="float-card__body">
+            <span class="float-card__k">regression caught</span>
+            <span class="float-card__v float-card__v--sm">refund path &middot; 2 retries</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ LOGOS ============================ -->
+  <section class="logos" aria-label="Teams using Kiln">
+    <div class="container">
+      <p class="logos__label">Running agents in production at</p>
+    </div>
+    <div class="marquee" data-marquee>
+      <div class="marquee__track">
+        <span class="wordmark wordmark--a">NORTHWIND</span>
+        <span class="wordmark wordmark--b">Ferro&nbsp;Labs</span>
+        <span class="wordmark wordmark--c">lattice<span class="wordmark__dot">.</span>health</span>
+        <span class="wordmark wordmark--d">COBALT</span>
+        <span class="wordmark wordmark--e">Tessellate</span>
+        <span class="wordmark wordmark--f">argo / systems</span>
+        <span class="wordmark wordmark--g">KITE&amp;CO</span>
+        <span class="wordmark wordmark--a" aria-hidden="true">NORTHWIND</span>
+        <span class="wordmark wordmark--b" aria-hidden="true">Ferro&nbsp;Labs</span>
+        <span class="wordmark wordmark--c" aria-hidden="true">lattice<span class="wordmark__dot">.</span>health</span>
+        <span class="wordmark wordmark--d" aria-hidden="true">COBALT</span>
+        <span class="wordmark wordmark--e" aria-hidden="true">Tessellate</span>
+        <span class="wordmark wordmark--f" aria-hidden="true">argo / systems</span>
+        <span class="wordmark wordmark--g" aria-hidden="true">KITE&amp;CO</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ PROBLEM ============================ -->
+  <section class="section" id="why" aria-labelledby="why-title">
+    <div class="container">
+      <header class="sec-head reveal" data-reveal>
+        <p class="eyebrow">The gap</p>
+        <h2 class="sec-title" id="why-title">Agents fail in places stack traces can't reach.</h2>
+        <p class="sec-lede">
+          Logs tell you a request returned 500. They don't tell you the model skipped a verification
+          step three tool calls earlier, or that a retry loop quietly tripled your bill.
+        </p>
+      </header>
+
+      <div class="cards-3">
+        <article class="card reveal" data-reveal style="--i:0">
+          <span class="card__ico card__ico--violet" aria-hidden="true">
+            <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 3.2"/><circle cx="10" cy="10" r="2.4" fill="currentColor"/></svg>
+          </span>
+          <h3 class="card__title">Reasoning is invisible</h3>
+          <p class="card__body">
+            A bad answer is six plausible steps where one went wrong. Without span-level context
+            you are reading tea leaves in a final message.
+          </p>
+          <p class="card__foot mono">span.trace → root cause</p>
+        </article>
+
+        <article class="card reveal" data-reveal style="--i:1">
+          <span class="card__ico card__ico--ember" aria-hidden="true">
+            <svg viewBox="0 0 20 20"><path d="M3 15.5 7.2 9l3.3 4 2.6-3.6L17 15.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 4.5v11h14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          </span>
+          <h3 class="card__title">Costs compound silently</h3>
+          <p class="card__body">
+            One retry loop or one bloated prompt can 40&times; a month of token spend. Kiln attributes
+            every cent to the exact span that spent it.
+          </p>
+          <p class="card__foot mono">cost.by_span → owner</p>
+        </article>
+
+        <article class="card reveal" data-reveal style="--i:2">
+          <span class="card__ico card__ico--mint" aria-hidden="true">
+            <svg viewBox="0 0 20 20"><path d="M4 10.2 8 14l8-8.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 4.5h5M4 15.5h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".5"/></svg>
+          </span>
+          <h3 class="card__title">Regressions ship as vibes</h3>
+          <p class="card__body">
+            Prompts change weekly. Evals turn “this feels worse” into a scored diff you can block a
+            deploy on — with the failing traces attached.
+          </p>
+          <p class="card__foot mono">eval.diff → deploy gate</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ BENTO FEATURES ============================ -->
+  <section class="section section--tight" id="product" aria-labelledby="product-title">
+    <div class="container">
+      <header class="sec-head reveal" data-reveal>
+        <p class="eyebrow">Product</p>
+        <h2 class="sec-title" id="product-title">One trace, every answer.</h2>
+        <p class="sec-lede">
+          Instrument once. Kiln reconstructs the run tree, prices it, scores it, and keeps it
+          queryable at billions of spans.
+        </p>
+      </header>
+
+      <div class="bento">
+        <!-- Traces (wide) -->
+        <article class="tile tile--wide reveal" data-reveal style="--i:0">
+          <div class="tile__head">
+            <h3 class="tile__title">Span-level traces</h3>
+            <p class="tile__body">
+              Every agent step, LLM call, tool invocation and guardrail as a nested span — with the
+              exact inputs and outputs that produced it.
+            </p>
+          </div>
+          <div class="tile__vis tile__vis--wf">
+            <div class="mini-wf">
+              <div class="mini-wf__row"><span class="mini-wf__label mono">agent.run</span><span class="mini-wf__track"><span style="--w:100%;--x:0%" class="mini-wf__bar mini-wf__bar--agent"></span></span></div>
+              <div class="mini-wf__row"><span class="mini-wf__label mono">llm.plan</span><span class="mini-wf__track"><span style="--w:44%;--x:3%" class="mini-wf__bar mini-wf__bar--llm"></span></span></div>
+              <div class="mini-wf__row"><span class="mini-wf__label mono">tool.search</span><span class="mini-wf__track"><span style="--w:18%;--x:16%" class="mini-wf__bar mini-wf__bar--tool"></span></span></div>
+              <div class="mini-wf__row"><span class="mini-wf__label mono">tool.write</span><span class="mini-wf__track"><span style="--w:12%;--x:34%" class="mini-wf__bar mini-wf__bar--err"></span></span></div>
+              <div class="mini-wf__row"><span class="mini-wf__label mono">llm.answer</span><span class="mini-wf__track"><span style="--w:36%;--x:48%" class="mini-wf__bar mini-wf__bar--llm"></span></span></div>
+              <div class="mini-wf__row"><span class="mini-wf__label mono">eval.faithful</span><span class="mini-wf__track"><span style="--w:9%;--x:86%" class="mini-wf__bar mini-wf__bar--eval"></span></span></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Evals -->
+        <article class="tile reveal" data-reveal style="--i:1">
+          <div class="tile__head">
+            <h3 class="tile__title">Eval suites</h3>
+            <p class="tile__body">Deterministic checks and LLM judges, run on every deploy or on a sample of live traffic.</p>
+          </div>
+          <div class="tile__vis">
+            <div class="judge">
+              <div class="judge__row"><span class="judge__k mono">groundedness</span><span class="judge__bar"><span style="--s:94%"></span></span><span class="judge__v mono">.94</span></div>
+              <div class="judge__row"><span class="judge__k mono">schema_valid</span><span class="judge__bar"><span style="--s:100%"></span></span><span class="judge__v mono">1.00</span></div>
+              <div class="judge__row"><span class="judge__k mono">tone_match</span><span class="judge__bar"><span style="--s:88%"></span></span><span class="judge__v mono">.88</span></div>
+              <div class="judge__row judge__row--warn"><span class="judge__k mono">no_pii</span><span class="judge__bar"><span style="--s:71%"></span></span><span class="judge__v mono">.71</span></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Cost -->
+        <article class="tile reveal" data-reveal style="--i:2">
+          <div class="tile__head">
+            <h3 class="tile__title">Cost attribution</h3>
+            <p class="tile__body">Spend per agent, model, customer and span — reconciled against your provider invoice.</p>
+          </div>
+          <div class="tile__vis tile__vis--spark">
+            <div class="spend">
+              <span class="spend__v mono">$1,284<span class="spend__d">.60</span></span>
+              <span class="spend__delta">−18% vs last week</span>
+            </div>
+            <svg class="spark" viewBox="0 0 240 56" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop stop-color="#FF6A3D" stop-opacity=".32"/><stop offset="1" stop-color="#FF6A3D" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <path d="M0 14 20 18 40 12 60 24 80 20 100 30 120 26 140 38 160 33 180 41 200 36 220 44 240 40V56H0Z" fill="url(#sparkFill)"/>
+              <path d="M0 14 20 18 40 12 60 24 80 20 100 30 120 26 140 38 160 33 180 41 200 36 220 44 240 40" fill="none" stroke="#FF8A5B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+        </article>
+
+        <!-- Replay -->
+        <article class="tile reveal" data-reveal style="--i:3">
+          <div class="tile__head">
+            <h3 class="tile__title">Deterministic replay</h3>
+            <p class="tile__body">Re-run from span&nbsp;7 with the same inputs and a new prompt. Diff the outcomes side by side.</p>
+          </div>
+          <div class="tile__vis tile__vis--replay">
+            <div class="replay">
+              <div class="replay__lane"><span class="replay__tag mono">original</span><span class="replay__track"><span style="--w:100%"></span></span></div>
+              <div class="replay__lane replay__lane--new"><span class="replay__tag mono">replay</span><span class="replay__track"><span style="--w:72%"></span></span></div>
+              <span class="replay__marker" aria-hidden="true"></span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Alerts -->
+        <article class="tile reveal" data-reveal style="--i:4">
+          <div class="tile__head">
+            <h3 class="tile__title">Alerts on drift</h3>
+            <p class="tile__body">Page on score drops, error spikes or spend runaway — before a customer writes in.</p>
+          </div>
+          <ul class="alerts">
+            <li><span class="alerts__dot alerts__dot--err" aria-hidden="true"></span><span class="mono">error_rate &gt; 2%</span><span class="alerts__meta">paged 12m ago</span></li>
+            <li><span class="alerts__dot alerts__dot--warn" aria-hidden="true"></span><span class="mono">groundedness &lt; 0.80</span><span class="alerts__meta">evaluating</span></li>
+            <li><span class="alerts__dot alerts__dot--ok" aria-hidden="true"></span><span class="mono">p95_latency &lt; 6s</span><span class="alerts__meta">healthy</span></li>
+          </ul>
+        </article>
+
+        <!-- OTel -->
+        <article class="tile tile--wide reveal" data-reveal style="--i:5">
+          <div class="tile__head">
+            <h3 class="tile__title">OpenTelemetry-native, SDK-optional</h3>
+            <p class="tile__body">
+              Already emitting spans? Point your OTLP exporter at Kiln and nothing else changes.
+              Prefer the SDK when you want agent-aware attributes for free.
+            </p>
+          </div>
+          <div class="tile__vis">
+            <div class="code code--inline">
+              <div class="code__bar">
+                <span class="code__file mono">otel.config.ts</span>
+                <button class="copy-btn" type="button" data-copy-target="snippet-otel" aria-label="Copy OpenTelemetry configuration">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1" fill="none" stroke="currentColor" stroke-width="1.3" transform="translate(1 .5)"/></svg>
+                  <span class="copy-btn__label">Copy</span>
+                </button>
+              </div>
+              <pre class="code__pre" id="snippet-otel"><code><span class="tok-kw">new</span> NodeSDK({
+  traceExporter: <span class="tok-kw">new</span> OTLPTraceExporter({
+    url: <span class="tok-str">'https://otlp.kiln.dev/v1/traces'</span>,
+    headers: { authorization: <span class="tok-str">`Bearer ${process.env.KILN_KEY}`</span> },
+  }),
+}).start();</code></pre>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ TRACE EXPLORER ============================ -->
+  <section class="section section--explorer" id="traces" aria-labelledby="traces-title">
+    <div class="container">
+      <header class="sec-head sec-head--split reveal" data-reveal>
+        <div>
+          <p class="eyebrow">Live trace</p>
+          <h2 class="sec-title" id="traces-title">Look inside a real run.</h2>
+        </div>
+        <p class="sec-lede">
+          This is a captured support-triage agent run. Filter the spans, select one, and read the
+          attributes Kiln recorded for it.
+        </p>
+      </header>
+
+      <div class="explorer reveal" data-reveal data-explorer>
+        <div class="explorer__head">
+          <div class="explorer__title">
+            <span class="chip chip--ok"><span class="chip__dot" aria-hidden="true"></span>passed</span>
+            <span class="mono explorer__agent">support-triage</span>
+            <span class="mono explorer__run">run_8f2c41a</span>
+          </div>
+          <dl class="explorer__stats">
+            <div><dt>latency</dt><dd class="mono">4.28s</dd></div>
+            <div><dt>tokens</dt><dd class="mono">9,711</dd></div>
+            <div><dt>cost</dt><dd class="mono">$0.0431</dd></div>
+          </dl>
+        </div>
+
+        <div class="explorer__toolbar">
+          <div class="search">
+            <svg class="search__ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m10.6 10.6 3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            <label class="visually-hidden" for="span-search">Filter spans by name</label>
+            <input id="span-search" class="search__input" type="search" placeholder="Filter spans…  (press /)" autocomplete="off" spellcheck="false">
+            <kbd class="search__kbd" aria-hidden="true">/</kbd>
+          </div>
+          <div class="filters" role="group" aria-label="Filter spans by type">
+            <button class="filter is-active" type="button" data-filter="all" aria-pressed="true">All <span class="filter__n" data-count-key="all">11</span></button>
+            <button class="filter" type="button" data-filter="llm" aria-pressed="false">LLM <span class="filter__n" data-count-key="llm">3</span></button>
+            <button class="filter" type="button" data-filter="tool" aria-pressed="false">Tools <span class="filter__n" data-count-key="tool">4</span></button>
+            <button class="filter" type="button" data-filter="eval" aria-pressed="false">Evals <span class="filter__n" data-count-key="eval">2</span></button>
+            <button class="filter" type="button" data-filter="error" aria-pressed="false">Errors <span class="filter__n" data-count-key="error">1</span></button>
+          </div>
+        </div>
+
+        <div class="explorer__body">
+          <div class="explorer__list-wrap">
+            <div class="wf-head" aria-hidden="true">
+              <span>span</span><span>waterfall</span><span class="wf-head__dur">duration</span>
+            </div>
+            <h3 class="visually-hidden">Spans in this run</h3>
+            <div class="span-scroll">
+              <ul class="span-list" id="span-list"></ul>
+            </div>
+            <p class="explorer__empty" id="span-empty" hidden>No spans match that filter. <button type="button" class="link-btn" data-reset-filters>Reset</button></p>
+          </div>
+
+          <aside class="span-detail" id="span-detail" aria-live="polite">
+            <div class="span-detail__head">
+              <span class="chip chip--ok" data-detail-status>ok</span>
+              <h3 class="span-detail__name mono" data-detail-name>agent.run</h3>
+            </div>
+            <p class="span-detail__meta mono" data-detail-meta>4.28s &middot; span_8f2c41a_root</p>
+
+            <h4 class="span-detail__h">attributes</h4>
+            <dl class="attrs" data-detail-attrs></dl>
+
+            <h4 class="span-detail__h">payload</h4>
+            <pre class="payload mono" data-detail-payload></pre>
+          </aside>
+        </div>
+
+        <p class="explorer__note">
+          Synthetic trace, real span schema. Press <kbd>↑</kbd> <kbd>↓</kbd> to move between spans.
+        </p>
+      </div>
+      <noscript>
+        <p class="noscript-note">The interactive trace explorer needs JavaScript. The rest of this page works without it.</p>
+      </noscript>
+    </div>
+  </section>
+
+  <!-- ============================ HOW IT WORKS ============================ -->
+  <section class="section" id="how" aria-labelledby="how-title">
+    <div class="container">
+      <header class="sec-head reveal" data-reveal>
+        <p class="eyebrow">How it works</p>
+        <h2 class="sec-title" id="how-title">Three steps, then you can stop guessing.</h2>
+      </header>
+
+      <div class="how reveal" data-reveal data-tabs>
+        <div class="how__tabs" role="tablist" aria-label="Setup steps">
+          <button type="button" role="tab" id="tab-1" aria-controls="panel-1" aria-selected="true" class="how__tab" tabindex="0">
+            <span class="how__num mono">01</span><span>Instrument</span>
+          </button>
+          <button type="button" role="tab" id="tab-2" aria-controls="panel-2" aria-selected="false" class="how__tab" tabindex="-1">
+            <span class="how__num mono">02</span><span>Trace</span>
+          </button>
+          <button type="button" role="tab" id="tab-3" aria-controls="panel-3" aria-selected="false" class="how__tab" tabindex="-1">
+            <span class="how__num mono">03</span><span>Score</span>
+          </button>
+        </div>
+
+        <div class="how__panels">
+          <div role="tabpanel" id="panel-1" aria-labelledby="tab-1" class="how__panel">
+            <div class="how__copy">
+              <h3 class="how__title">Wrap the call, get the tree</h3>
+              <p>Add the SDK and wrap your agent entrypoint. Kiln infers nesting from async context, so tool calls, retries and sub-agents land in the right place automatically.</p>
+              <ul class="ticks">
+                <li>Works with Vercel AI SDK, LangGraph, OpenAI Agents, or raw HTTP</li>
+                <li>Zero-config PII redaction before data leaves your process</li>
+              </ul>
+            </div>
+            <div class="code">
+              <div class="code__bar">
+                <span class="code__file mono">agent.ts</span>
+                <button class="copy-btn" type="button" data-copy-target="snippet-instrument" aria-label="Copy instrumentation example"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1" fill="none" stroke="currentColor" stroke-width="1.3" transform="translate(1 .5)"/></svg><span class="copy-btn__label">Copy</span></button>
+              </div>
+              <pre class="code__pre" id="snippet-instrument"><code><span class="tok-kw">import</span> { kiln } <span class="tok-kw">from</span> <span class="tok-str">'@kiln/sdk'</span>;
+
+kiln.init({ apiKey: process.env.KILN_KEY });
+
+<span class="tok-kw">export const</span> run = kiln.<span class="tok-fn">trace</span>(<span class="tok-str">'support-triage'</span>, <span class="tok-kw">async</span> (input) => {
+  <span class="tok-kw">const</span> ticket = <span class="tok-kw">await</span> <span class="tok-fn">getTicket</span>(input.id);
+  <span class="tok-kw">const</span> plan    = <span class="tok-kw">await</span> <span class="tok-fn">planReply</span>(ticket);
+  <span class="tok-kw">return</span> <span class="tok-fn">draftReply</span>(plan);
+});</code></pre>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-2" aria-labelledby="tab-2" class="how__panel" hidden>
+            <div class="how__copy">
+              <h3 class="how__title">Read the run like a stack trace</h3>
+              <p>Every span carries its model, prompt hash, token counts, latency, and the payload that went in and out. Search across inputs, outputs and attributes with one query language.</p>
+              <ul class="ticks">
+                <li>Click any span to see the exact prompt and tool response</li>
+                <li>Jump from a failing trace straight to the line that produced it</li>
+              </ul>
+            </div>
+            <div class="code">
+              <div class="code__bar">
+                <span class="code__file mono">kiln query</span>
+                <button class="copy-btn" type="button" data-copy-target="snippet-query" aria-label="Copy query example"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1" fill="none" stroke="currentColor" stroke-width="1.3" transform="translate(1 .5)"/></svg><span class="copy-btn__label">Copy</span></button>
+              </div>
+              <pre class="code__pre" id="snippet-query"><code><span class="tok-com">-- traces where the refund tool failed, last 24h</span>
+<span class="tok-kw">from</span> spans
+<span class="tok-kw">where</span> name = <span class="tok-str">'tool.refund.create'</span>
+  <span class="tok-kw">and</span> status = <span class="tok-str">'error'</span>
+  <span class="tok-kw">and</span> ts &gt; <span class="tok-fn">now</span>() - <span class="tok-num">24</span>h
+<span class="tok-kw">group by</span> run_id
+<span class="tok-kw">order by</span> count() <span class="tok-kw">desc</span>
+<span class="tok-kw">limit</span> <span class="tok-num">50</span>;</code></pre>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-3" aria-labelledby="tab-3" class="how__panel" hidden>
+            <div class="how__copy">
+              <h3 class="how__title">Score it, then gate the deploy</h3>
+              <p>Define evals once — deterministic assertions or model judges with a rubric — and run them over a sampled slice of production or a golden dataset in CI.</p>
+              <ul class="ticks">
+                <li>Pass thresholds fail the build with the offending traces attached</li>
+                <li>Track score drift per prompt version, model, and customer</li>
+              </ul>
+            </div>
+            <div class="code">
+              <div class="code__bar">
+                <span class="code__file mono">evals/support.eval.ts</span>
+                <button class="copy-btn" type="button" data-copy-target="snippet-eval" aria-label="Copy eval example"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1" fill="none" stroke="currentColor" stroke-width="1.3" transform="translate(1 .5)"/></svg><span class="copy-btn__label">Copy</span></button>
+              </div>
+              <pre class="code__pre" id="snippet-eval"><code><span class="tok-kw">import</span> { defineEval, judge } <span class="tok-kw">from</span> <span class="tok-str">'@kiln/evals'</span>;
+
+<span class="tok-kw">export default</span> <span class="tok-fn">defineEval</span>({
+  name: <span class="tok-str">'groundedness'</span>,
+  threshold: <span class="tok-num">0.85</span>,
+  sample: <span class="tok-num">0.1</span>,
+  run: <span class="tok-fn">judge</span>({
+    rubric: <span class="tok-str">'Every claim must trace to a tool result.'</span>,
+  }),
+});</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ METRICS ============================ -->
+  <section class="section section--band" aria-label="Kiln by the numbers">
+    <div class="container">
+      <div class="metrics">
+        <div class="stat reveal" data-reveal style="--i:0">
+          <span class="stat__value mono" data-count-to="1.4" data-decimals="1" data-suffix="B">1.4B</span>
+          <span class="stat__label">spans ingested per day</span>
+        </div>
+        <div class="stat reveal" data-reveal style="--i:1">
+          <span class="stat__value mono" data-count-to="38" data-suffix="ms">38ms</span>
+          <span class="stat__label">p95 write latency</span>
+        </div>
+        <div class="stat reveal" data-reveal style="--i:2">
+          <span class="stat__value mono" data-count-to="62" data-suffix="%">62%</span>
+          <span class="stat__label">median drop in agent spend</span>
+        </div>
+        <div class="stat reveal" data-reveal style="--i:3">
+          <span class="stat__value mono" data-count-to="4" data-suffix=" min">4 min</span>
+          <span class="stat__label">from install to first trace</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ TESTIMONIALS ============================ -->
+  <section class="section" aria-labelledby="quotes-title">
+    <div class="container">
+      <header class="sec-head reveal" data-reveal>
+        <p class="eyebrow">In practice</p>
+        <h2 class="sec-title" id="quotes-title">What changes after the first week.</h2>
+      </header>
+
+      <div class="quotes">
+        <figure class="quote reveal" data-reveal style="--i:0">
+          <blockquote>
+            “We shipped a prompt tweak that broke refund eligibility for three days and never saw it
+            in logs. The eval diff caught the next one before merge — with the exact span.”
+          </blockquote>
+          <figcaption>
+            <span class="avatar avatar--a" aria-hidden="true">MR</span>
+            <span><span class="quote__name">Maya Raman</span><span class="quote__role">Staff Engineer, Northwind</span></span>
+          </figcaption>
+        </figure>
+        <figure class="quote reveal" data-reveal style="--i:1">
+          <blockquote>
+            “Cost attribution paid for itself in a week. One agent was re-planning after every tool
+            error; we could see it per customer instead of arguing about it in a meeting.”
+          </blockquote>
+          <figcaption>
+            <span class="avatar avatar--b" aria-hidden="true">JT</span>
+            <span><span class="quote__name">Jonas Tveit</span><span class="quote__role">Head of Platform, Ferro Labs</span></span>
+          </figcaption>
+        </figure>
+        <figure class="quote reveal" data-reveal style="--i:2">
+          <blockquote>
+            “Pointed our existing OTLP exporter at Kiln on a Friday. By Monday we had alerts on
+            groundedness and a replay workflow the team actually uses.”
+          </blockquote>
+          <figcaption>
+            <span class="avatar avatar--c" aria-hidden="true">AL</span>
+            <span><span class="quote__name">Addae Lartey</span><span class="quote__role">ML Infra Lead, Lattice Health</span></span>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ PRICING ============================ -->
+  <section class="section" id="pricing" aria-labelledby="pricing-title">
+    <div class="container">
+      <header class="sec-head sec-head--center reveal" data-reveal>
+        <p class="eyebrow">Pricing</p>
+        <h2 class="sec-title" id="pricing-title">Priced per span, not per seat.</h2>
+        <p class="sec-lede">Invite the whole team. You pay for traffic, and traffic is the only thing that scales with your bill.</p>
+
+        <div class="billing" role="group" aria-label="Billing period">
+          <button class="billing__opt is-active" type="button" data-billing="monthly" aria-pressed="true">Monthly</button>
+          <button class="billing__opt" type="button" data-billing="annual" aria-pressed="false">Annual <span class="billing__save">−20%</span></button>
+        </div>
+      </header>
+
+      <div class="plans">
+        <article class="plan reveal" data-reveal style="--i:0">
+          <div class="plan__head">
+            <h3 class="plan__name">Starter</h3>
+            <p class="plan__desc">For prototypes and side projects that still deserve traces.</p>
+            <p class="plan__price">
+              <span class="plan__amount mono" data-price-monthly="$0" data-price-annual="$0">$0</span>
+              <span class="plan__period" data-period-monthly="/ forever">/ forever</span>
+            </p>
+          </div>
+          <a class="btn btn--outline btn--block" href="#start">Start free</a>
+          <ul class="plan__list">
+            <li>50k spans / month</li>
+            <li>7-day retention</li>
+            <li>3 eval suites</li>
+            <li>Community support</li>
+          </ul>
+        </article>
+
+        <article class="plan plan--featured reveal" data-reveal style="--i:1">
+          <span class="plan__badge">Most teams start here</span>
+          <div class="plan__head">
+            <h3 class="plan__name">Team</h3>
+            <p class="plan__desc">Full traces, evals and alerts for agents in production.</p>
+            <p class="plan__price">
+              <span class="plan__amount mono" data-price-monthly="$79" data-price-annual="$63">$79</span>
+              <span class="plan__period" data-period-monthly="/ month" data-period-annual="/ month, billed yearly">/ month</span>
+            </p>
+          </div>
+          <a class="btn btn--primary btn--block" href="#start">Start 14-day trial</a>
+          <ul class="plan__list">
+            <li>2M spans / month included</li>
+            <li>90-day retention</li>
+            <li>Unlimited eval suites &amp; LLM judges</li>
+            <li>Replay, datasets and CI gating</li>
+            <li>Slack alerts &amp; on-call routing</li>
+            <li>Email support, 1 business day</li>
+          </ul>
+        </article>
+
+        <article class="plan reveal" data-reveal style="--i:2">
+          <div class="plan__head">
+            <h3 class="plan__name">Enterprise</h3>
+            <p class="plan__desc">Self-hosted, audited, and wired into your procurement.</p>
+            <p class="plan__price">
+              <span class="plan__amount mono">Custom</span>
+            </p>
+          </div>
+          <a class="btn btn--outline btn--block" href="mailto:sales@kiln.dev?subject=Kiln%20Enterprise">Talk to sales</a>
+          <ul class="plan__list">
+            <li>Unlimited spans, custom retention</li>
+            <li>Self-hosted (Helm + Postgres/ClickHouse)</li>
+            <li>SAML SSO, SCIM, audit log</li>
+            <li>BYO model keys for judges</li>
+            <li>99.95% SLA &amp; named engineer</li>
+          </ul>
+        </article>
+      </div>
+
+      <p class="plans__foot">All plans include unlimited seats, OTel ingestion and data export. Prices in USD.</p>
+    </div>
+  </section>
+
+  <!-- ============================ FAQ ============================ -->
+  <section class="section" id="faq" aria-labelledby="faq-title">
+    <div class="container container--narrow">
+      <header class="sec-head reveal" data-reveal>
+        <p class="eyebrow">FAQ</p>
+        <h2 class="sec-title" id="faq-title">Questions we get on the first call.</h2>
+      </header>
+
+      <div class="faq" data-faq>
+        <details class="faq__item reveal" data-reveal>
+          <summary class="faq__q">
+            <span>How long does setup take?</span>
+            <span class="faq__ico" aria-hidden="true"></span>
+          </summary>
+          <div class="faq__a"><p>One <code>npm install</code> and four lines of code. If you already emit OpenTelemetry spans, point the OTLP exporter at Kiln and traces appear without touching your application code.</p></div>
+        </details>
+
+        <details class="faq__item reveal" data-reveal>
+          <summary class="faq__q">
+            <span>Does Kiln store my prompt and response data?</span>
+            <span class="faq__ico" aria-hidden="true"></span>
+          </summary>
+          <div class="faq__a"><p>You choose per project: full payloads, redacted payloads, or metadata only. Payloads are encrypted at rest with per-tenant keys, and Kiln never trains on customer data. Redaction runs inside your process before anything is sent.</p></div>
+        </details>
+
+        <details class="faq__item reveal" data-reveal>
+          <summary class="faq__q">
+            <span>What exactly counts as a span?</span>
+            <span class="faq__ico" aria-hidden="true"></span>
+          </summary>
+          <div class="faq__a"><p>Any instrumented unit of work: an agent step, an LLM call, a tool invocation, a guardrail check, or an eval. Nested calls inside a run count individually, which is why a single 4-second run often shows ten or more spans.</p></div>
+        </details>
+
+        <details class="faq__item reveal" data-reveal>
+          <summary class="faq__q">
+            <span>Can I self-host?</span>
+            <span class="faq__ico" aria-hidden="true"></span>
+          </summary>
+          <div class="faq__a"><p>Yes. The ingestion gateway and query API ship as a Helm chart for Kubernetes with Postgres and ClickHouse backends. The console runs as a container image in your own VPC.</p></div>
+        </details>
+
+        <details class="faq__item reveal" data-reveal>
+          <summary class="faq__q">
+            <span>Do evals call my model providers?</span>
+            <span class="faq__ico" aria-hidden="true"></span>
+          </summary>
+          <div class="faq__a"><p>Only if you configure LLM judges. Deterministic evals (schema checks, regex, exact match, custom TypeScript assertions) never make outbound model calls. For judges you can bring your own provider keys so traffic stays on your contract.</p></div>
+        </details>
+
+        <details class="faq__item reveal" data-reveal>
+          <summary class="faq__q">
+            <span>What happens when I hit my span limit?</span>
+            <span class="faq__ico" aria-hidden="true"></span>
+          </summary>
+          <div class="faq__a"><p>Nothing breaks. Kiln keeps accepting spans and starts sampling at the ingestion edge, keeping 100% of errors and slow runs. You get an alert at 80% of quota, and overage is billed per 100k spans rather than hard-capping your production traffic.</p></div>
+        </details>
+      </div>
+
+      <p class="faq__more reveal" data-reveal>
+        Still deciding? Email <a href="mailto:hello@kiln.dev?subject=Question%20about%20Kiln">hello@kiln.dev</a> — a product engineer answers, not a bot.
+      </p>
+    </div>
+  </section>
+
+  <!-- ============================ FINAL CTA / START ============================ -->
+  <section class="section section--cta" id="start" aria-labelledby="start-title">
+    <div class="cta-glow" aria-hidden="true"></div>
+    <div class="container container--narrow">
+      <header class="cta reveal" data-reveal>
+        <p class="eyebrow eyebrow--center">Get started</p>
+        <h2 class="cta__title" id="start-title">Your first traced run takes four minutes.</h2>
+        <p class="cta__lede">Install the SDK, paste your key, run your agent once. Traces show up before your tests finish.</p>
+
+        <div class="install">
+          <span class="install__prompt mono" aria-hidden="true">$</span>
+          <code class="install__cmd mono" id="install-cmd">npm i @kiln/sdk</code>
+          <button class="copy-btn copy-btn--ghost" type="button" data-copy-target="install-cmd" aria-label="Copy install command">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h1" fill="none" stroke="currentColor" stroke-width="1.3" transform="translate(1 .5)"/></svg>
+            <span class="copy-btn__label">Copy</span>
+          </button>
+        </div>
+
+        <div class="cta__actions">
+          <a class="btn btn--primary btn--lg" href="mailto:hello@kiln.dev?subject=Kiln%20access%20request">
+            Request access
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <a class="btn btn--ghost btn--lg" href="#traces">See the trace explorer</a>
+        </div>
+
+        <p class="cta__fine">Free while in preview &middot; no credit card &middot; cancel by ignoring an email</p>
+      </header>
+    </div>
+  </section>
+</main>
+
+<!-- ============================ FOOTER ============================ -->
+<footer class="footer">
+  <div class="container footer__inner">
+    <div class="footer__brand">
+      <a class="brand" href="#top" aria-label="Kiln — back to top">
+        <span class="brand__mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <path d="M6.5 26V13.2C6.5 8.7 9.9 5 14 5s7.5 3.7 7.5 8.2V26" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".45"/>
+            <path d="M14 26.5c-3 0-5.4-2.3-5.4-5.2 0-2.9 2-4.6 3.2-6.1.9-1.1 1.4-2.2 1.1-3.6 2.9 1.4 4.2 3.3 4.2 5.2 0 .9-.3 1.7-.7 2.3 1.1.4 1.9 1.4 1.9 2.8 0 2.6-1.9 4.6-4.3 4.6Z" fill="url(#flame-f)"/>
+            <defs><linearGradient id="flame-f" x1="14" y1="10" x2="13" y2="26" gradientUnits="userSpaceOnUse"><stop stop-color="#FFB578"/><stop offset=".45" stop-color="#FF6A3D"/><stop offset="1" stop-color="#C2410C"/></linearGradient></defs>
+          </svg>
+        </span>
+        <span class="brand__name">Kiln</span>
+      </a>
+      <p class="footer__tag">Observability and evals for agents that do real work.</p>
+    </div>
+
+    <nav class="footer__cols" aria-label="Footer">
+      <div class="footer__col">
+        <h3 class="footer__h">Product</h3>
+        <a href="#product">Traces &amp; replay</a>
+        <a href="#product">Eval suites</a>
+        <a href="#traces">Live trace demo</a>
+        <a href="#pricing">Pricing</a>
+      </div>
+      <div class="footer__col">
+        <h3 class="footer__h">Start</h3>
+        <a href="#how">Quick start</a>
+        <a href="#start">Install the SDK</a>
+        <a href="#faq">FAQ</a>
+        <a href="mailto:hello@kiln.dev?subject=Kiln%20question">Contact</a>
+      </div>
+      <div class="footer__col">
+        <h3 class="footer__h">Company</h3>
+        <a href="mailto:hello@kiln.dev?subject=Security%20question">Security</a>
+        <a href="mailto:sales@kiln.dev?subject=Kiln%20Enterprise">Enterprise</a>
+        <a href="mailto:hello@kiln.dev?subject=Careers%20at%20Kiln">Careers</a>
+      </div>
+      <div class="footer__col">
+        <h3 class="footer__h">Resources</h3>
+        <a href="https://github.com/sahasudhanshu607-debug/Web/blob/arena/c9714533-web/README.md">Docs</a>
+        <a href="https://github.com/sahasudhanshu607-debug/Web/tree/arena/c9714533-web/tests">Test report</a>
+        <a href="assets/img/og.png">Brand asset</a>
+        <a href="#start">Status</a>
+      </div>
+    </nav>
+  </div>
+
+  <div class="container footer__base">
+    <p>&copy; <span id="year">2026</span> Kiln Systems, Inc.</p>
+    <p class="footer__note">
+      Geist &amp; Geist Mono by Vercel, licensed under the SIL Open Font License.
+    </p>
+    <a class="footer__top" href="#top">Back to top <span aria-hidden="true">↑</span></a>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="assets/js/main.js" defer></script>
+</body>
+</html>

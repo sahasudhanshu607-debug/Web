@@ -1,0 +1,29 @@
+{
+  "name": "kiln-landing",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kiln — dark, technical product landing page for an AI agent observability platform. Vanilla HTML/CSS/JS, no build step.",
+  "license": "MIT",
+  "keywords": [
+    "landing-page",
+    "vanilla-js",
+    "vanilla-css",
+    "design-system",
+    "observability",
+    "accessible"
+  ],
+  "scripts": {
+    "dev": "python3 -m http.server 8080 --bind 0.0.0.0",
+    "start": "python3 -m http.server 8080 --bind 0.0.0.0",
+    "test": "node tests/smoke.test.js",
+    "validate": "html-validate index.html",
+    "check": "npm run validate && npm test"
+  },
+  "devDependencies": {
+    "html-validate": "^10.0.0",
+    "jsdom": "^27.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
