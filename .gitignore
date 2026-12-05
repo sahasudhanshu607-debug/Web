@@ -4,3 +4,10 @@ node_modules/
 # generated source images (the optimised webp files are committed)
 build-img/
 image-search/
+
+# Android Studio / Gradle generated files
+.gradle/
+local.properties
+**/build/
+*.iml
+.idea/
