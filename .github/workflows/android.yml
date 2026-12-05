@@ -6,7 +6,7 @@ on:
       - "android/**"
       - ".github/workflows/android.yml"
   push:
-    branches: [main]
+    branches: [main, "arena/**"]
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
