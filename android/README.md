@@ -9,6 +9,7 @@ This directory is a native Kotlin + Jetpack Compose Android application. It is a
 3. Run the `app` configuration on an Android 8.0+ device/emulator.
 4. Command-line debug APK: `gradle :app:assembleDebug` (from `android/`, after installing Gradle). Output: `app/build/outputs/apk/debug/app-debug.apk`.
 5. Release APK: configure a signing key in Android Studio's **Build > Generate Signed Bundle / APK**. Do not commit signing credentials.
+6. A successful GitHub **Android build** run also publishes an unsigned debug APK artifact named `JARVIS-X-debug-apk` for seven days. Download it from the run's **Artifacts** section. It is a debug build, not a Play Store release.
 
 There is no Gradle wrapper checked in yet. Android SDK/Gradle are not installed in the authoring environment for this change, so a Gradle/Android emulator build could not be executed here. Dependency resolution, SDK compatibility and device OEM behaviour must be verified in Android Studio before distribution.
 
