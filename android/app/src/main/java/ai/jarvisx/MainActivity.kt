@@ -1,6 +1,6 @@
 package ai.jarvisx
 
-import android.app.AlarmClock
+import android.provider.AlarmClock
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -194,7 +194,7 @@ private fun HomePage(device: DeviceSnapshot?, onVoice: () -> Unit) {
     Text("Private by default. No model or cloud connection is configured.", color = Muted, fontSize = 13.sp)
     Box(Modifier.fillMaxWidth().height(210.dp).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.size(164.dp).shadow(32.dp, CircleShape, ambientColor = Cyan.copy(alpha = .22f), spotColor = Cyan.copy(alpha = .5f)).background(Brush.radialGradient(listOf(Color(0xFF254257), Color(0xFF142737), Ink)), CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(104.dp).background(Brush.radialGradient(listOf(Color(0xFF9EF6FF), Color(0xFF43A6CC), Color(0xFF285078)), CircleShape)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(104.dp).background(Brush.radialGradient(listOf(Color(0xFF9EF6FF), Color(0xFF43A6CC), Color(0xFF285078))), CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(35.dp))
             }
         }
